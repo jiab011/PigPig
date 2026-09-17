@@ -7,7 +7,7 @@
 - 工作台、面试 / 笔试 / 模拟会话创建，26 种语言选择。
 - 岗位、公司、简历与多份知识库关联。
 - 双栏问题与回答、快答、模拟原题及回答反馈、计时、暂停、结束。
-- 浏览器麦克风识别；用户主动共享标签页/屏幕后，按 8 秒片段转写共享音频。
+- 浏览器麦克风识别；阿里云 WebSocket 流式 ASR 可实时转写用户主动共享的系统音频，并保留 8 秒文件分段转写兼容模式。
 - 上传图片或用户主动选取窗口截图；支持视觉模型时分析题目。
 - PDF、DOCX、TXT、Markdown 文字提取与编辑。PDF 最多 80 页、文件最多 10MB、文本最多 10 万字；扫描 PDF 需要另行 OCR。
 - 服务端 D1 持久化、用户隔离、原子追加消息、记录搜索、Markdown/JSON 导出、软删除与恢复。
@@ -29,7 +29,7 @@ npm run dev
 
 ## 配置真实 AI
 
-网页「偏好设置」已提供 DeepSeek / 自定义模型的 URL、API Key、模型名输入，以及连接测试。默认地址为 `https://api.deepseek.com`，默认模型为 `deepseek-flash`（以服务商当前名称为准）。密钥仅保留在本页内存，刷新后需要重新输入。共享音频另有可选转写服务配置。
+网页「偏好设置」已提供 DeepSeek / 自定义模型的 URL、API Key、模型名输入，以及连接测试。默认地址为 `https://api.deepseek.com`，默认模型为 `deepseek-flash`（以服务商当前名称为准）。密钥仅保留在本页内存，刷新后需要重新输入。系统音频默认使用阿里云 Model Studio 的 `qwen3-asr-flash-realtime`，可改用 Audio Transcriptions 兼容服务。
 
 将下列变量写入本地 `.env`，或在部署环境配置为服务端环境变量：
 
@@ -40,9 +40,14 @@ AI_MODEL=gpt-4.1-mini
 ASR_API_KEY=
 ASR_BASE_URL=
 ASR_MODEL=whisper-1
+ASR_REALTIME_API_KEY=
+ASR_REALTIME_BASE_URL=wss://dashscope.aliyuncs.com/api-ws/v1/realtime
+ASR_REALTIME_MODEL=qwen3-asr-flash-realtime
 ```
 
-支持 OpenAI 兼容 Chat Completions 与 Audio Transcriptions 接口。截图需视觉模型；如使用不同语音服务，单独填写 ASR 前缀变量。密钥始终留在服务端，不发送给网页，也不提交 Git。
+支持 OpenAI 兼容 Chat Completions 与 Audio Transcriptions 接口，以及阿里云实时 ASR WebSocket 接口。截图需视觉模型；如使用不同语音服务，单独填写对应 ASR 前缀变量。服务端环境变量不会发送给网页；用户在设置页临时填写的密钥仅保存在页面内存，并经同源 Worker 转发，不写入数据库或 Git。
+
+使用实时转写时，在浏览器共享选择器中选择“整个屏幕”并勾选“共享系统音频”。浏览器将音频转为 16 kHz PCM，约每 100 ms 发送一段；阿里云服务端 VAD 返回临时文本和完整句子，完整句子才会写入问题输入框。
 
 未配置 AI 时显示明确标注的固定练习框架，不冒充真实生成。截图和系统音频转写会提示配置服务，不返回假结果。麦克风识别依赖 Edge/Chrome 的 Web Speech API、网络及用户授权；部分语言是否可用取决于浏览器。
 

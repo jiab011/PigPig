@@ -1,11 +1,11 @@
 import { languages } from '@/lib/languages';
 import { z } from 'zod';
-import { configuration,database,failure,HttpError,identity,mutationGuard,readData,readRecord } from '@/lib/server';
+import { asrServerState,configuration,database,failure,HttpError,identity,mutationGuard,readData,readRecord } from '@/lib/server';
 const id=z.string().uuid();
 const message=z.object({id,question:z.string().min(1).max(12000),answer:z.string().max(50000),source:z.string().max(200),time:z.string().datetime()});
 const session=z.object({id,title:z.string().min(1).max(220),role:z.string().min(1).max(100),company:z.string().max(100),language:z.string().refine(v=>languages.some(([label])=>label===v)),mode:z.enum(['interview','mock','written']),resumeId:z.union([id,z.literal('')]),knowledgeIds:z.array(id).max(30),createdAt:z.string().datetime(),duration:z.number().int().min(0).max(999999),status:z.enum(['ready','active','complete']),messages:z.array(message).max(300)});
 const document=z.object({id,name:z.string().min(1).max(100),content:z.string().min(1).max(100000),kind:z.enum(['resume','knowledge']),updatedAt:z.string().datetime(),tags:z.string().max(500)});
-export async function GET(request:Request){try{return Response.json({data:await readData(identity(request)),aiReady:!!configuration().key},{headers:{'Cache-Control':'no-store'}})}catch(e){return failure(e)}}
+export async function GET(request:Request){try{const asr=asrServerState();return Response.json({data:await readData(identity(request)),aiReady:!!configuration().key,asrReady:asr.ready,asrMode:asr.mode},{headers:{'Cache-Control':'no-store'}})}catch(e){return failure(e)}}
 export async function POST(request:Request){try{
  mutationGuard(request);const owner=identity(request);
  const body=z.object({kind:z.enum(['sessions','documents']),record:z.unknown()}).safeParse(await request.json());
