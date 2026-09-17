@@ -29,6 +29,8 @@ npm run dev
 
 ## 配置真实 AI
 
+网页「偏好设置」已提供 DeepSeek / 自定义模型的 URL、API Key、模型名输入，以及连接测试。默认地址为 `https://api.deepseek.com`，默认模型为 `deepseek-flash`（以服务商当前名称为准）。密钥仅保留在本页内存，刷新后需要重新输入。共享音频另有可选转写服务配置。
+
 将下列变量写入本地 `.env`，或在部署环境配置为服务端环境变量：
 
 ```dotenv
