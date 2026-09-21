@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const output = new URL('../work/interview-check.cjs', import.meta.url);
+await mkdir(new URL('../work/', import.meta.url), { recursive: true });
+await build({
+  stdin: {
+    contents: `export { POST as answerPost } from './app/api/answer/route';
+      export { POST as refinePost } from './app/api/transcript/refine/route';
+      export { defaultPreferences, preferencesSchema, matchesVoiceTrigger } from './lib/interview-preferences';
+      export { TranscriptAccumulator, mergeTranscriptSegments } from './lib/transcript';
+      export { default as Workspace, latestVoiceQuestion } from './app/interview-workspace';
+      export { default as Settings } from './app/interview-settings';`,
+    resolveDir: root, loader: 'ts',
+  },
+  bundle: true, platform: 'node', format: 'cjs', packages: 'external', outfile: fileURLToPath(output), jsx: 'automatic',
+  plugins: [{ name: 'isolated-data', setup(builder) {
+    builder.onResolve({ filter: /^@\/lib\/server$/ }, () => ({ path: 'server', namespace: 'test-data' }));
+    builder.onLoad({ filter: /.*/, namespace: 'test-data' }, () => ({ loader: 'js', contents: `
+      export class HttpError extends Error { constructor(message,status=400){super(message);this.status=status} }
+      export const identity=()=> 'test-owner';
+      export const mutationGuard=()=>{};
+      export const readData=async()=>globalThis.__interviewTestData;
+      export const configuration=()=>globalThis.__interviewTestConfig;
+      export const failure=error=>Response.json({error:error.message},{status:error.status||503});
+    ` }));
+  } }],
+});
+
+const require = createRequire(import.meta.url);
+const { answerPost, refinePost, defaultPreferences, preferencesSchema, matchesVoiceTrigger, TranscriptAccumulator, mergeTranscriptSegments, Workspace, latestVoiceQuestion, Settings } = require(fileURLToPath(output));
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+const resumeId = randomUUID();
+const session = { id: randomUUID(), title: '检查面试', role: '软件工程师', company: '测试公司', language: '中文', codingLanguage: 'Python', mode: 'interview', interviewMethod: 'computer', resumeId, knowledgeIds: [], createdAt: new Date().toISOString(), duration: 0, status: 'active', transcripts: [], messages: [{ id: randomUUID(), question: '上一个问题', answer: '上一个回答', source: 'test', time: new Date().toISOString() }] };
+const transcript = (speaker, text) => ({ id: randomUUID(), speaker, text, time: new Date().toISOString() });
+globalThis.__interviewTestData = { sessions: [session], documents: [{ id: resumeId, kind: 'resume', name: '测试简历', content: '真实经历：完成检索项目', tags: '', updatedAt: session.createdAt }] };
+globalThis.__interviewTestConfig = { key: 'test-key-not-a-secret', base: 'https://model.example/v1', model: 'test-model' };
+let upstream;
+let upstreamFailure;
+let correctionResult = { text: '请介绍一下 React 的虚拟 DOM。', confidence: 'high', reason: '修正技术术语并补全断句' };
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, options) => {
+  if (upstreamFailure) throw upstreamFailure;
+  upstream = { url, options, body: JSON.parse(options.body) };
+  const isCorrection = upstream.body.messages?.[0]?.content?.includes('实时面试语音转写纠错器');
+  return Response.json({ choices: [{ message: { content: isCorrection ? JSON.stringify(correctionResult) : '## 简要回答\n核心结论\n## 详细回答\n具体步骤' } }] });
+};
+const request = body => answerPost(new Request('http://127.0.0.1/api/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: '请分析时间复杂度', sessionId: session.id, ...body }) }));
+const refine = body => refinePost(new Request('http://127.0.0.1/api/transcript/refine', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: session.id, text: '请介绍下瑞艾克特的虚你 DOM', speaker: 'interviewer', recent: [], ...body }) }));
+
+try {
+  assert.equal(matchesVoiceTrigger('嗯，我想 一 想。', defaultPreferences.keywords), true);
+  assert.equal(matchesVoiceTrigger('LET ME THINK...', defaultPreferences.keywords), true);
+  assert.equal(matchesVoiceTrigger('我负责的是数据库设计', defaultPreferences.keywords), false);
+  assert.equal(matchesVoiceTrigger('我想想', []), false);
+  assert.equal(preferencesSchema.parse({ fontSize: '大号', autoAnswer: true }).voiceTrigger, true, 'old preferences migrate with defaults');
+  assert.equal(preferencesSchema.parse({ fontSize: '大号' }).sentencePauseMs, 1400, 'old preferences receive the safer sentence pause default');
+  const migratedTranslations = preferencesSchema.parse({ translateQuestion: true, translateAnswer: true, translationLanguage: 'English' });
+  assert.equal(migratedTranslations.questionTranslationLanguage, 'English');
+  assert.equal(migratedTranslations.answerTranslationLanguage, 'English');
+  const phoneQuestions = [transcript('phone', '较早的一条手机通话'), transcript('phone', '最近的一条手机通话')];
+  assert.equal(latestVoiceQuestion(phoneQuestions, 'phone'), '最近的一条手机通话');
+  assert.equal(latestVoiceQuestion([transcript('me', '我的回答'), transcript('interviewer', '最近的电脑面试问题')], 'computer'), '最近的电脑面试问题');
+  assert.equal(mergeTranscriptSegments(['请介绍一下', '你最有挑战的项目']), '请介绍一下你最有挑战的项目');
+  assert.equal(mergeTranscriptSegments(['Tell me', 'about yourself']), 'Tell me about yourself');
+  const sentence = new TranscriptAccumulator();
+  assert.equal(sentence.add('请介绍一下'), '请介绍一下');
+  assert.equal(sentence.preview('你最有挑战的项目'), '请介绍一下你最有挑战的项目');
+  assert.equal(sentence.take('你最有挑战的项目'), '请介绍一下你最有挑战的项目');
+  assert.equal(sentence.pending, false);
+
+  const preferences = { ...defaultPreferences, answerLength: '详细', answerStyle: 'STAR 结构', followQuestion: true, translateQuestion: true, translateAnswer: true, questionTranslationLanguage: 'English', answerTranslationLanguage: '日本語' };
+  let response = await request({ preferences, transcripts: [transcript('interviewer', '如何优化查询？'), transcript('me', '我做过数据库索引优化。')] });
+  assert.equal(response.status, 200);
+  assert.equal(upstream.options.redirect, 'manual');
+  const system = upstream.body.messages[0].content;
+  for (const text of ['Python', 'STAR 结构', '问题翻译', '答案翻译', 'English', '日本語', '跟随本次问题', '真实经历：完成检索项目', '面试官：如何优化查询？', '候选人：我做过数据库索引优化。']) assert.ok(system.includes(text), `missing prompt context: ${text}`);
+  assert.deepEqual(upstream.body.messages.slice(1, 3), [{ role: 'user', content: '上一个问题' }, { role: 'assistant', content: '上一个回答' }]);
+
+  session.interviewMethod = 'phone';
+  response = await request({ question: '最近的一条手机通话', transcripts: phoneQuestions });
+  assert.equal(response.status, 200);
+  for (const text of ['手机面试（面试猪运行于手机，仅采集手机麦克风中的对话）', '手机端面试对话（单麦克风）：最近的一条手机通话']) assert.ok(upstream.body.messages[0].content.includes(text), `missing phone interview context: ${text}`);
+  session.interviewMethod = 'computer';
+
+  response = await refine({ recent: [transcript('interviewer', '我们继续聊前端。'), transcript('me', '好的。')] });
+  assert.equal(response.status, 200);
+  let correction = await response.json();
+  assert.equal(correction.changed, true);
+  assert.equal(correction.text, '请介绍一下 React 的虚拟 DOM。');
+  assert.equal(upstream.options.redirect, 'manual');
+  assert.equal(upstream.body.max_tokens, 220);
+  assert.equal(upstream.body.temperature, 0);
+  assert.match(upstream.body.messages[0].content, /不得添加原话没有表达的新事实/);
+  const correctionContext = JSON.parse(upstream.body.messages[1].content);
+  for (const text of ['软件工程师', '真实经历：完成检索项目', '面试官：我们继续聊前端。', '候选人：好的。', '上一个问题', '请介绍下瑞艾克特的虚你 DOM']) assert.ok(JSON.stringify(correctionContext).includes(text), `missing correction context: ${text}`);
+  assert.equal(JSON.stringify(correctionContext).includes('上一个回答'), false, 'transcript cleanup does not resend long generated answers');
+
+  session.interviewMethod = 'phone';
+  response = await refine({ speaker: 'phone', text: '最近的一条手机通话', recent: phoneQuestions });
+  assert.equal(response.status, 200);
+  const phoneCorrectionContext = JSON.parse(upstream.body.messages[1].content);
+  assert.equal(phoneCorrectionContext.interview_method, '手机面试，面试猪运行于手机，仅采集手机麦克风');
+  assert.match(phoneCorrectionContext.current_speaker, /手机端面试对话中的当前说话人/);
+  session.interviewMethod = 'computer';
+
+  correctionResult = { text: '模型猜测的一整段新问题和答案', confidence: 'low', reason: '不可靠猜测' };
+  response = await refine({ text: '声音太吵没听清' });
+  correction = await response.json();
+  assert.equal(correction.changed, false, 'low-confidence rewrites keep the original ASR text');
+  assert.equal(correction.text, '声音太吵没听清');
+
+  upstreamFailure = Object.assign(new Error('request timed out'), { name: 'TimeoutError' });
+  response = await refine({ text: '超时也要立刻保留这句话' });
+  correction = await response.json();
+  assert.equal(response.status, 200, 'correction timeout is a successful raw-transcript fallback');
+  assert.equal(correction.fallback, true);
+  assert.equal(correction.text, '超时也要立刻保留这句话');
+  assert.match(correction.reason, /超过 7 秒/);
+  upstreamFailure = undefined;
+
+  const image = 'data:image/png;base64,aGVsbG8=';
+  response = await request({ images: [image, image, image, image], preferences: { ...defaultPreferences, screenshotPreference: '说明空间复杂度' } });
+  assert.equal(response.status, 200);
+  const content = upstream.body.messages.at(-1).content;
+  assert.equal(content.filter(part => part.type === 'image_url').length, 4);
+  assert.match(content[0].text, /说明空间复杂度/);
+  assert.equal((await request({ images: [image, image, image, image, image] })).status, 400);
+  assert.equal((await request({ transcripts: [transcript('unknown', '文字')] })).status, 400);
+  session.status = 'complete';
+  assert.equal((await request({})).status, 400);
+  session.status = 'ready';
+  globalThis.__interviewTestConfig.key = '';
+  response = await request({});
+  assert.match((await response.json()).source, /练习示例/);
+  assert.equal((await request({ images: [image] })).status, 503);
+  response = await refine({ text: '没有模型时保留原文' });
+  correction = await response.json();
+  assert.equal(correction.changed, false);
+  assert.equal(correction.text, '没有模型时保留原文');
+
+  const settingsMarkup = renderToStaticMarkup(React.createElement(Settings, { inline: true, value: defaultPreferences, onChange() {}, model: 'deepseek-custom', onModelSettings() {} }));
+  for (const label of ['面试内容字号', '立即应用于问题、转写、答案和输入框', '分句停顿', '1.4 秒', '灵敏', '标准', '稳健', '语音触发答题', '答案语言跟随问题', '截屏自动答题', '多图截屏答题', '我想想', 'deepseek-custom']) assert.ok(settingsMarkup.includes(label));
+  session.interviewMethod = 'computer';
+  session.transcripts = [{ ...transcript('interviewer', '请介绍一下 React 的虚拟 DOM。'), originalText: '请介绍下瑞艾克特的虚你 DOM', correction: 'corrected', correctionNote: '修正技术术语' }];
+  const workspaceMarkup = renderToStaticMarkup(React.createElement(Workspace, { visible: true, session, documents: [], connection: null, asrConnection: null, asrMode: null, aiReady: true, preferences: defaultPreferences, onPreferences() {}, onUpdate: async () => true, onStatus: async () => true, onExit() {}, onModelSettings() {}, onExport() {} }));
+  for (const label of ['系统音频 · 面试官', '麦克风 · 我', 'AI 会智能纠错', 'AI 已纠错', '查看原始识别', 'Ctrl + Enter', '上一条回答', '下一条回答', '上一个回答']) assert.ok(workspaceMarkup.includes(label));
+  const largeWorkspaceMarkup = renderToStaticMarkup(React.createElement(Workspace, { visible: true, session, documents: [], connection: null, asrConnection: null, asrMode: null, aiReady: true, preferences: { ...defaultPreferences, fontSize: '大号' }, onPreferences() {}, onUpdate: async () => true, onStatus: async () => true, onExit() {}, onModelSettings() {}, onExport() {} }));
+  for (const marker of ['data-font-size="大号"', '--answer-font-size:22px', '--transcript-font-size:19px', '--room-content-font-size:17px', '--room-meta-font-size:14px']) assert.ok(largeWorkspaceMarkup.includes(marker), `large font setting is not applied: ${marker}`);
+  const phoneSession = { ...session, interviewMethod: 'phone', transcripts: [{ ...transcript('phone', '最近的手机面试问题'), correction: 'unchanged' }] };
+  const phoneMarkup = renderToStaticMarkup(React.createElement(Workspace, { visible: true, session: phoneSession, documents: [], connection: null, asrConnection: null, asrMode: 'aliyun', aiReady: true, preferences: defaultPreferences, onPreferences() {}, onUpdate: async () => true, onStatus: async () => true, onExit() {}, onModelSettings() {}, onExport() {} }));
+  for (const label of ['手机面试', '手机浏览器中使用本页面', '手机麦克风 · 面试对话', '允许手机麦克风', '快答会读取最近一条转写', '最近的手机面试问题', 'Ctrl + Enter']) assert.ok(phoneMarkup.includes(label), `missing phone workspace label: ${label}`);
+  assert.equal(phoneMarkup.includes('系统音频 · 面试官'), false, 'phone mode renders only the microphone source');
+  console.log('PASS: buffered sentence merging and adjustable pauses, computer/phone interview modes, latest-message quick answer selection, voice triggers, contextual transcript correction and safe fallback, per-source context, resume and answer history, model instructions, screenshots, validation, practice fallback, and server-rendered workspaces.');
+} finally {
+  globalThis.fetch = realFetch;
+  delete globalThis.__interviewTestData;
+  delete globalThis.__interviewTestConfig;
+}

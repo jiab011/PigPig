@@ -1,39 +1,80 @@
 # 面试猪
 
-中文 AI 面试准备工作台，参考面试猫的公开工作流程，使用独立品牌与界面实现。
+中文 AI 面试准备工作台。界面参考用户提供的面试猫截图，采用深蓝色背景、黄色按钮、面试卡片列表与全屏双栏工作台，保留面试猪品牌。
+
+云端地址：<https://interview-pig.961114216.workers.dev>
 
 ## 已实现
 
-- 工作台、面试 / 笔试 / 模拟会话创建，26 种语言选择。
-- 岗位、公司、简历与多份知识库关联。
+- 面试 / 笔试 / 模拟会话创建，26 种语言及编程语言选择。创建正式面试时先选择“电脑面试”或“手机面试”。
+- 岗位、公司、职位 JD、简历与多份知识库关联；职位 JD 会作为模型回答上下文。
 - 双栏问题与回答、快答、模拟原题及回答反馈、计时、暂停、结束。
-- 浏览器麦克风识别；阿里云 WebSocket 流式 ASR 可实时转写用户主动共享的系统音频，并保留 8 秒文件分段转写兼容模式。
-- 上传图片或用户主动选取窗口截图；支持视觉模型时分析题目。
+- 电脑面试在电脑浏览器中运行，分别使用麦克风与系统音频两条 ASR 连接，标记为“我”和“面试官”；手机面试在手机浏览器中运行，只使用手机麦克风收取现场对话。支持阿里云 WebSocket 流式 ASR，并保留文件分段转写兼容模式。
+- AI 会按顺序复核每段实时转写，结合说话人、岗位、职位 JD、关联简历/知识库和最近对话，修正常见同音字、漏字、重复、断句与技术术语；低置信度或模型失败时保留原始识别，发生修改时可展开核对原文。
+- 实时 ASR 的短片段会先在浏览器中连续合并，停顿达到设置值后才作为完整消息提交；点击大号“快答”会先收尾当前缓存，避免只回答半句话。设置中可将“分句停顿”调整为灵敏（0.8 秒）、标准（1.4 秒）或稳健（2.2 秒）。
+- 上传图片或用户主动选取窗口截图；支持最多 4 张图片和 3 秒倒计时自动答题。截图分析需要视觉模型。
 - PDF、DOCX、TXT、Markdown 文字提取与编辑。PDF 最多 80 页、文件最多 10MB、文本最多 10 万字；扫描 PDF 需要另行 OCR。
 - 服务端 D1 持久化、用户隔离、原子追加消息、记录搜索、Markdown/JSON 导出、软删除与恢复。
-- 偏好设置、响应式布局、键盘可用的对话框、WebMCP 模块导航与摘要读取。
+- 面试内设置面板：字号、自定义语音触发词、问题/答案翻译、答案语言跟随问题、简要回答、回答长度/风格、截图答题偏好；设置自动保存在此浏览器。
+- 对话逐条复制/快答、答案翻页、Ctrl+Enter 快答、手机端对话/答案切换、WebMCP 模块导航与摘要读取。
 
-## 运行
+## 本地运行
 
-需要 Node.js 22.13+。
+需要 Node.js 22.13+。以下命令在 PowerShell 中执行。
+
+### 首次初始化
 
 ```powershell
 npm ci
-Copy-Item .env.example .env
+# 仅在 .env 不存在时创建，避免覆盖已填写的密钥
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 npm run build
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_mature_komodo.sql
-npm run dev
 ```
 
-仅在首次初始化本地数据库时执行该迁移。开发地址以命令输出为准，默认 http://localhost:5173 。`/` 与 `/app` 都可打开。生产部署由 Sites 运行 Worker，并自动应用迁移。
+数据库迁移仅需对每个本地 `.wrangler/state` 数据目录执行一次；删除该目录后才需要重新执行。首次初始化完成后，启动完整本地版本：
+
+```powershell
+npm run start
+```
+
+打开 http://127.0.0.1:8787 。在该终端按 `Ctrl+C` 即可关闭服务。
+
+### 日常启动与代码修改
+
+代码没有变化时，只需执行 `npm run start`。修改代码后，先重新构建再启动：
+
+```powershell
+npm run build
+npm run start
+```
+
+`npm run dev` 用于开发时即时预览，默认地址为 http://localhost:5173；日常使用完整功能（包括与部署一致的 Worker 和本地 D1 数据）请使用 `npm run start`。生产环境运行在 Cloudflare Workers，并使用亚太区 D1 数据库。
+
+## 云端部署
+
+推送到 GitHub `main` 分支后，`.github/workflows/deploy.yml` 会完成检查、构建、D1 迁移和 Cloudflare 发布。仓库需要配置以下 GitHub Actions Secrets：
+
+- `CLOUDFLARE_API_TOKEN`：限制到当前 Cloudflare 账号的 Workers 编辑令牌。
+- `CLOUDFLARE_ACCOUNT_ID`：Cloudflare 账号 ID。
+
+AI、ASR 和初始管理员密码直接保存在 Cloudflare Worker Secrets 中，不进入 GitHub 或源码。手动部署时执行：
+
+```powershell
+npm run cloudflare:deploy
+```
 
 ## 配置真实 AI
 
-网页「偏好设置」已提供 DeepSeek / 自定义模型的 URL、API Key、模型名输入，以及连接测试。默认地址为 `https://api.deepseek.com`，默认模型为 `deepseek-flash`（以服务商当前名称为准）。密钥仅保留在本页内存，刷新后需要重新输入。系统音频默认使用阿里云 Model Studio 的 `qwen3-asr-flash-realtime`，可改用 Audio Transcriptions 兼容服务。
+首次启动使用用户名 `admin`、密码 `admin` 登录。进入「模型与语音设置 → 账号与密码」后可修改用户名和密码；修改不会改变原工作空间或面试记录。
+
+网页「模型与语音设置」提供 DeepSeek / 自定义模型的 URL、API Key、模型名输入，以及连接测试。项目 `.env` 已配置模型密钥时，网页会直接使用服务端配置，无需重复输入 Key；只有临时覆盖项目配置时才需要在网页填写。网页临时填写的密钥仅保留在本页内存，刷新后清除。系统音频默认使用阿里云 Model Studio 的实时 ASR，也可改用 Audio Transcriptions 兼容服务。
 
 将下列变量写入本地 `.env`，或在部署环境配置为服务端环境变量：
 
 ```dotenv
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=请为公网部署设置强密码
 AI_API_KEY=你的服务密钥
 AI_BASE_URL=https://api.openai.com/v1
 AI_MODEL=gpt-4.1-mini
@@ -45,11 +86,17 @@ ASR_REALTIME_BASE_URL=wss://dashscope.aliyuncs.com/api-ws/v1/realtime
 ASR_REALTIME_MODEL=qwen3-asr-flash-realtime
 ```
 
-支持 OpenAI 兼容 Chat Completions 与 Audio Transcriptions 接口，以及阿里云实时 ASR WebSocket 接口。截图需视觉模型；如使用不同语音服务，单独填写对应 ASR 前缀变量。服务端环境变量不会发送给网页；用户在设置页临时填写的密钥仅保存在页面内存，并经同源 Worker 转发，不写入数据库或 Git。
+支持 OpenAI 兼容 Chat Completions 与 Audio Transcriptions 接口，以及阿里云 `/realtime` 和 `/inference` 实时 ASR WebSocket 协议。截图需视觉模型；如使用不同语音服务，单独填写对应 ASR 前缀变量。服务端环境变量不会发送给网页；用户在设置页临时填写的密钥仅保存在页面内存，并经同源 Worker 转发，不写入数据库或 Git。
 
-使用实时转写时，在浏览器共享选择器中选择“整个屏幕”并勾选“共享系统音频”。浏览器将音频转为 16 kHz PCM，约每 100 ms 发送一段；阿里云服务端 VAD 返回临时文本和完整句子，完整句子才会写入问题输入框。
+电脑面试中，面试猪运行在电脑浏览器；点击“开始面试”会依次请求系统音频和麦克风权限。系统音频共享选择器中请选择“整个屏幕”或目标标签页，并勾选“共享音频”；随后允许麦克风访问。手机面试中，面试猪运行在手机浏览器，网页只请求手机麦克风权限，不显示也不启动系统音频；通过手机进行语音或视频面试时建议开启扬声器或免提。浏览器将音频转为 16 kHz PCM，约每 100 ms 发送一段；暂停、结束或离开工作台时释放音频。
 
-未配置 AI 时显示明确标注的固定练习框架，不冒充真实生成。截图和系统音频转写会提示配置服务，不返回假结果。麦克风识别依赖 Edge/Chrome 的 Web Speech API、网络及用户授权；部分语言是否可用取决于浏览器。
+识别服务可能在很短的停顿处返回多个完成片段。网页会继续显示合并中的文字，并在“分句停顿”结束后一次性进入左侧对话、AI 纠错和自动答题流程。默认使用标准 1.4 秒；说话习惯停顿较多或问题仍被拆开时，在面试右上角「设置 → 分句停顿」选择“稳健”。
+
+电脑面试默认支持语音关键词触发：你在麦克风说出“我想想”等关键词后，回答最近收到的面试官问题。手机面试的大号“快答”按钮会读取左侧最近一条手机通话转写并作答。可在设置中开启自动答题，或点击任意转写旁的快答。AI 已配置时，快答与自动答题会使用 AI 复核后的文本。来源标记依据输入通道，不是声纹或说话人识别；手机模式的单麦克风无法可靠区分通话双方。
+
+模型请求包含所关联的简历/知识库（每份最多 16000 字，总计最多 45000 字）、最近 5 轮问答和最多 24 条近期角色转写（最多 16000 字）。这是每次请求提供上下文，不是训练模型或无限记忆。翻译和回答风格由已配置模型按提示生成；未配置模型时仍明确显示固定练习示例。
+
+未配置 AI 时显示明确标注的固定练习框架，不冒充真实生成。截图和系统音频转写会提示配置服务，不返回假结果。麦克风和系统音频依赖已配置的 ASR 服务、浏览器授权及网络。
 
 ## 边界
 
@@ -66,6 +113,7 @@ ASR_REALTIME_MODEL=qwen3-asr-flash-realtime
 
 ```powershell
 npx tsc --noEmit
+node scripts/check-interview.mjs
 npm run build
 C:\Users\96111\Documents\Codex\bin\python.cmd scripts/create-fixtures.py
 # smoke-api 需指向生产 Worker 的本地预览，避免开发模拟身份替换测试身份头。
@@ -75,4 +123,4 @@ node scripts/smoke-api.mjs
 
 接口冒烟覆盖会话保存、练习回答、原子追加、计时并发、重复消息防护、用户隔离、跨站拒绝、三类文件解析、软删除与恢复。
 
-浏览器连接不可用，因此尚未实际验证屏幕共享/麦克风授权或 WebMCP 浏览器运行时。
+2026-09-19：已通过类型检查、静态检查、生产构建、隔离数据库接口冒烟和服务端渲染检查；并使用当前 DeepSeek 项目配置验证真实回答与上下文语音纠错。屏幕共享、麦克风授权和嘈杂环境下的真实 ASR 效果仍需在你的 Edge 中试听确认。

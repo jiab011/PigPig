@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./pig.css";
+import "./testing.css";
+import "./auth.css";
 
 export const metadata: Metadata = {
   title: "面试猪 · AI 面试工作台",

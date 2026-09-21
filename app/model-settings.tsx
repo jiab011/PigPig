@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from 'react';
-import { Check, ExternalLink, KeyRound, Loader2, Radio, Unplug } from 'lucide-react';
+import { Check, ExternalLink, KeyRound, Loader2, MessageCircle, Radio, Send, Trash2, Unplug } from 'lucide-react';
 import { toast } from 'sonner';
+import AudioControls from '@/app/audio-controls';
 import {
   realtimeAsrUrl,
   transcriptionAsrUrl,
@@ -11,13 +12,21 @@ import {
 } from '@/lib/asr';
 import { connectionUrl, type Connection } from '@/lib/connection';
 
+export type ServerDefaults = { ai?: { baseUrl: string; model: string }; asr?: { baseUrl: string; model: string } };
+
 type Props = {
+  serverDefaults?: ServerDefaults;
   asr: AsrConnection | null;
   config: Connection | null;
   onAsrChange: (connection: AsrConnection | null) => void;
   onChange: (connection: Connection | null) => void;
   serverAsrMode?: AsrMode | null;
   serverReady: boolean;
+};
+
+type TestMessage = {
+  content: string;
+  role: 'assistant' | 'user';
 };
 
 export default function ModelSettings({
@@ -27,21 +36,28 @@ export default function ModelSettings({
   onAsrChange,
   serverReady,
   serverAsrMode,
+  serverDefaults = {},
 }: Props) {
-  const [url, setUrl] = useState(config?.baseUrl || 'https://api.deepseek.com');
+  const [url, setUrl] = useState(config?.baseUrl || serverDefaults.ai?.baseUrl || 'https://api.deepseek.com');
   const [key, setKey] = useState(config?.apiKey || '');
-  const [model, setModel] = useState(config?.model || 'deepseek-flash');
+  const [model, setModel] = useState(config?.model || serverDefaults.ai?.model || 'deepseek-flash');
   const [testing, setTesting] = useState(false);
-  const [asrMode, setAsrMode] = useState<AsrMode>(asr?.mode || 'realtime');
+  const [chatInput, setChatInput] = useState('');
+  const [chatMessages, setChatMessages] = useState<TestMessage[]>([]);
+  const [chatTesting, setChatTesting] = useState(false);
+  const [asrMode, setAsrMode] = useState<AsrMode>(asr?.mode || serverAsrMode || 'realtime');
   const [asrUrl, setAsrUrl] = useState(
-    asr?.baseUrl || 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime',
+    asr?.baseUrl || serverDefaults.asr?.baseUrl || 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime',
   );
   const [asrKey, setAsrKey] = useState(asr?.apiKey || '');
   const [asrModel, setAsrModel] = useState(
-    asr?.model || 'qwen3-asr-flash-realtime',
+    asr?.model || serverDefaults.asr?.model || 'qwen3-asr-flash-realtime',
   );
+  const [asrTesting, setAsrTesting] = useState(false);
+  const [asrTestTranscripts, setAsrTestTranscripts] = useState<string[]>([]);
 
-  function value(): Connection {
+  function value(): Connection | null {
+    if (!key.trim() && serverReady) return null;
     if (!key.trim() || !model.trim()) throw Error('请填写 API Key 和模型名称');
     return { baseUrl: connectionUrl(url), apiKey: key.trim(), model: model.trim() };
   }
@@ -63,7 +79,7 @@ export default function ModelSettings({
       const response = await fetch('/api/connection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ connection }),
+        body: JSON.stringify({ connection: connection || undefined }),
       });
       const data = (await response.json()) as { error?: string };
       if (!response.ok) throw Error(data.error);
@@ -73,6 +89,43 @@ export default function ModelSettings({
       toast.error((error as Error).message);
     } finally {
       setTesting(false);
+    }
+  }
+
+  async function sendChatTest(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const message = chatInput.trim();
+    if (!message || chatTesting) return;
+
+    let connection: Connection | null;
+    try {
+      connection = value();
+    } catch (error) {
+      toast.error((error as Error).message);
+      return;
+    }
+
+    const history = chatMessages.slice(-6);
+    const userMessage: TestMessage = { role: 'user', content: message };
+    setChatMessages((items) => [...items, userMessage].slice(-8));
+    setChatInput('');
+    setChatTesting(true);
+    try {
+      const response = await fetch('/api/connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ connection: connection || undefined, history, message }),
+      });
+      const data = (await response.json()) as { answer?: string; error?: string };
+      if (!response.ok) throw Error(data.error || '模型测试失败。');
+      if (!data.answer?.trim()) throw Error('模型没有返回测试回答。');
+      const assistantMessage: TestMessage = { role: 'assistant', content: data.answer.trim() };
+      setChatMessages((items) => [...items, assistantMessage].slice(-8));
+      onChange(connection);
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setChatTesting(false);
     }
   }
 
@@ -87,27 +140,98 @@ export default function ModelSettings({
     }
   }
 
+  function asrValue(): AsrConnection | null {
+    if (!asrKey.trim() && serverAsrMode === asrMode) return null;
+    if (!asrKey.trim() || !asrModel.trim()) throw Error('请填写语音 API Key 和模型名称');
+    if (asrMode === 'realtime') {
+      return {
+        mode: 'realtime',
+        baseUrl: realtimeAsrUrl(asrUrl),
+        apiKey: asrKey.trim(),
+        model: asrModel.trim(),
+      };
+    }
+    return {
+      mode: 'transcription',
+      baseUrl: transcriptionAsrUrl(asrUrl),
+      apiKey: asrKey.trim(),
+      model: asrModel.trim(),
+    };
+  }
+
   function applyAsr() {
     try {
-      if (!asrKey.trim() || !asrModel.trim()) throw Error('请填写语音 API Key 和模型名称');
-      if (asrMode === 'realtime') {
-        onAsrChange({
-          mode: 'realtime',
-          baseUrl: realtimeAsrUrl(asrUrl),
-          apiKey: asrKey.trim(),
-          model: asrModel.trim(),
-        });
-      } else {
-        onAsrChange({
-          mode: 'transcription',
-          baseUrl: transcriptionAsrUrl(asrUrl),
-          apiKey: asrKey.trim(),
-          model: asrModel.trim(),
-        });
-      }
+      const connection = asrValue();
+      onAsrChange(connection);
+      setAsrTestTranscripts([]);
       toast.success(asrMode === 'realtime' ? '阿里云实时转写已应用' : '文件转写服务已应用');
     } catch (error) {
       toast.error((error as Error).message);
+    }
+  }
+
+  async function testRealtimeAsr() {
+    setAsrTesting(true);
+    try {
+      const connection = asrValue();
+      if ((connection?.mode || serverAsrMode) !== 'realtime') {
+        throw Error('文件转写模式会在首次共享音频时验证。');
+      }
+      await new Promise<void>((resolve, reject) => {
+        const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const socket = new WebSocket(`${scheme}//${location.host}/api/asr/realtime`);
+        let settled = false;
+        let relayReady = false;
+        let sessionReady = false;
+        let updateSent = false;
+        const configure = () => {
+          if (!relayReady || !sessionReady || updateSent) return;
+          updateSent = true;
+          socket.send(JSON.stringify({type:'event',event:{type:'session.update',event_id:crypto.randomUUID(),session:{modalities:['text'],input_audio_format:'pcm',sample_rate:16000,turn_detection:{type:'server_vad',threshold:0,silence_duration_ms:400}}}}));
+        };
+        const finish = (error?: Error) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timeout);
+          socket.close();
+          if (error) reject(error);
+          else resolve();
+        };
+        const timeout = window.setTimeout(
+          () => finish(new Error('实时 ASR 连接超时，请检查网络或服务地址。')),
+          15_000,
+        );
+        socket.addEventListener('open', () => {
+          socket.send(JSON.stringify({ type: 'init', connection: connection || undefined }));
+        });
+        socket.addEventListener('message', (event) => {
+          try {
+            const message = JSON.parse(String(event.data)) as { type?: string; message?: string };
+            if (message.type === 'interview_pig.relay_ready') { relayReady = true; configure(); }
+            if (message.type === 'session.created') { sessionReady = true; configure(); }
+            if (message.type === 'session.updated') finish();
+            if (message.type === 'error') finish(new Error('语音服务拒绝了初始化请求，请检查模型配置。'));
+            if (message.type === 'interview_pig.relay_error') {
+              finish(new Error(message.message || '实时 ASR 连接失败。'));
+            }
+          } catch {
+            finish(new Error('实时 ASR 返回了无法识别的数据。'));
+          }
+        });
+        socket.addEventListener('error', () => {
+          finish(new Error('实时 ASR 网络连接失败，请检查本地服务是否正在运行。'));
+        });
+        socket.addEventListener('close', () => {
+          if (!settled) finish(new Error('实时 ASR 连接已关闭，请检查密钥、模型和权限。'));
+        });
+      });
+      onAsrChange(connection);
+      setAsrTestTranscripts([]);
+      toast.success('阿里云实时 ASR 连接测试成功，已应用配置');
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setAsrTesting(false);
     }
   }
 
@@ -115,23 +239,41 @@ export default function ModelSettings({
     <section className="panel settings-panel">
       <div className="model-heading">
         <h2><KeyRound size={20} />DeepSeek / 自定义模型</h2>
-        <span className="pill">{config ? '本次会话已配置' : serverReady ? '使用服务器配置' : '待配置'}</span>
+        <span className="pill">{config ? '本次会话已配置' : serverReady ? '使用项目配置 · 无需填写 Key' : '待配置'}</span>
       </div>
-      <p>填写你的模型服务地址和密钥。使用 OpenAI 兼容的 Chat Completions 接口。</p>
+      <p>{serverReady ? '项目已配置模型：无需重复输入 Key，直接测试或开始面试。填写新 Key 后才会使用下方自定义配置。' : '填写你的模型服务地址和密钥。使用 OpenAI 兼容的 Chat Completions 接口。'}</p>
       <form className="form-stack" onSubmit={save}>
         <label>服务 URL<input type="url" required value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://api.deepseek.com" spellCheck={false} /></label>
         <div className="form-two">
-          <label>API Key<input type="password" required value={key} onChange={(event) => setKey(event.target.value)} placeholder="粘贴你的 API Key" autoComplete="off" spellCheck={false} /></label>
+          <label>API Key<input type="password" required={!serverReady} value={key} onChange={(event) => setKey(event.target.value)} placeholder={serverReady ? '已使用项目密钥，无需填写' : '粘贴你的 API Key'} autoComplete="off" spellCheck={false} /></label>
           <label>模型名称<input required value={model} onChange={(event) => setModel(event.target.value)} placeholder="deepseek-flash" spellCheck={false} /></label>
         </div>
-        <div className="dialog-note">密钥仅在当前页面内存中保留，刷新或关闭页面后清除。提问时，相关问题和已关联资料会发送到你填写的服务地址。</div>
+        <div className="dialog-note">密钥仅在当前页面内存中保留，刷新或关闭页面后清除。提问时，相关问题和已关联资料会发送到你配置的服务地址。项目密钥仅保存在服务端，不会回传浏览器。</div>
         <div className="model-actions">
           <button className="primary" type="submit"><Check size={16} />应用配置</button>
-          <button className="secondary" type="button" onClick={test} disabled={testing || !key.trim()}>{testing ? <Loader2 size={16} className="spin" /> : <KeyRound size={16} />}测试连接</button>
+          <button className="secondary" type="button" onClick={test} disabled={testing || (!key.trim() && !serverReady)}>{testing ? <Loader2 size={16} className="spin" /> : <KeyRound size={16} />}测试连接</button>
           {config && <button className="text-button" type="button" onClick={() => { onChange(null); setKey(''); toast.success('会话密钥已清除'); }}><Unplug size={15} />清除</button>}
         </div>
         <small className="model-hint">测试连接会向所填服务发送一条简短测试消息，可能消耗少量额度。</small>
       </form>
+      <section className="connection-live-test" aria-labelledby="model-live-test-title">
+        <div className="connection-live-test-heading">
+          <div>
+            <h3 id="model-live-test-title"><MessageCircle size={17} />模型实时试聊</h3>
+            <p>使用项目配置或当前自定义配置试聊，确认回答是否正常。</p>
+          </div>
+          {chatMessages.length > 0 && <button className="text-button" type="button" onClick={() => setChatMessages([])}><Trash2 size={14} />清空</button>}
+        </div>
+        <div className="connection-live-test-log" aria-live="polite">
+          {chatMessages.length ? chatMessages.map((item, index) => <p className={`connection-test-message ${item.role}`} key={`${item.role}-${index}-${item.content.slice(0, 24)}`}><span>{item.role === 'user' ? '你' : '模型'}</span>{item.content}</p>) : <p className="connection-live-test-empty">例如：请用两句话说明什么是闭包。</p>}
+          {chatTesting && <p className="connection-test-message assistant pending"><span>模型</span><Loader2 size={14} className="spin" />正在生成测试回答…</p>}
+        </div>
+        <form className="connection-live-test-form" onSubmit={sendChatTest}>
+          <label className="sr-only" htmlFor="model-live-test-input">输入测试消息</label>
+          <textarea id="model-live-test-input" value={chatInput} onChange={(event) => setChatInput(event.target.value)} maxLength={1_200} rows={2} placeholder="输入一条测试消息…" disabled={chatTesting} />
+          <button className="secondary" type="submit" disabled={chatTesting || !chatInput.trim() || (!key.trim() && !serverReady) || !model.trim()}>{chatTesting ? <Loader2 size={16} className="spin" /> : <Send size={16} />}发送</button>
+        </form>
+      </section>
       <a className="text-button model-doc-link" href="https://api-docs.deepseek.com/" target="_blank" rel="noreferrer">DeepSeek 官方接口文档<ExternalLink size={13} /></a>
 
       <details className="asr-settings" open>
@@ -148,16 +290,30 @@ export default function ModelSettings({
         <div className="form-stack">
           <label>{asrMode === 'realtime' ? '实时服务 WSS URL' : '语音服务 HTTPS URL'}<input type="url" value={asrUrl} onChange={(event) => setAsrUrl(event.target.value)} placeholder={asrMode === 'realtime' ? 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime' : 'https://api.example.com/v1'} autoComplete="off" spellCheck={false} /></label>
           <div className="form-two">
-            <label>语音 API Key<input type="password" value={asrKey} onChange={(event) => setAsrKey(event.target.value)} placeholder="粘贴语音服务 API Key" autoComplete="off" spellCheck={false} /></label>
+            <label>语音 API Key<input type="password" value={asrKey} onChange={(event) => setAsrKey(event.target.value)} placeholder={serverAsrMode === asrMode ? '已使用项目语音密钥，无需填写' : '粘贴语音服务 API Key'} autoComplete="off" spellCheck={false} /></label>
             <label>语音模型<input value={asrModel} onChange={(event) => setAsrModel(event.target.value)} placeholder={asrMode === 'realtime' ? 'qwen3-asr-flash-realtime' : 'whisper-1'} spellCheck={false} /></label>
           </div>
           <div className="dialog-note">语音密钥同样只保留在当前页面内存。实时模式会经由面试猪的同源连接转发，浏览器不会直接把密钥发到阿里云。</div>
           <div className="model-actions">
             <button type="button" className="secondary" onClick={applyAsr}>应用语音配置</button>
+            {asrMode === 'realtime' && <button type="button" className="secondary" onClick={testRealtimeAsr} disabled={asrTesting || (!asrKey.trim() && serverAsrMode !== 'realtime') || !asrModel.trim()}>{asrTesting ? <Loader2 size={16} className="spin" /> : <Radio size={16} />}测试实时连接</button>}
             {asr && <button type="button" className="text-button" onClick={() => { onAsrChange(null); setAsrKey(''); toast.success('语音密钥已清除'); }}><Unplug size={15} />清除语音密钥</button>}
             {!asr && serverAsrMode && <span className="asr-server-note">服务器已配置{serverAsrMode === 'realtime' ? '实时' : '文件'}转写</span>}
           </div>
-          <small className="model-hint">阿里云控制台若提供带工作空间 ID 的 WSS 地址，可直接粘贴；URL 中不要附加模型或密钥。</small>
+          <small className="model-hint">{asrMode === 'realtime' ? '“测试实时连接”不会上传音频，只验证 WSS 地址、密钥、模型权限和转发链路。' : '文件转写模式会在首次共享音频时验证。'} 阿里云控制台若提供带工作空间 ID 的 WSS 地址，可直接粘贴；URL 中不要附加模型或密钥。</small>
+          {asrMode === 'realtime' && <section className="asr-live-test" aria-labelledby="asr-live-test-title">
+            <div className="asr-live-test-heading">
+              <div>
+                <h3 id="asr-live-test-title"><Radio size={17} />麦克风实时转写</h3>
+                <p>只用于验证语音识别效果，测试结果不会写入面试记录。</p>
+              </div>
+              {asrTestTranscripts.length > 0 && <button className="text-button" type="button" onClick={() => setAsrTestTranscripts([])}><Trash2 size={14} />清空文本</button>}
+            </div>
+            {(asr?.mode === 'realtime' || (!asr && serverAsrMode === 'realtime')) ? <>
+              <AudioControls captureAllowed={false} captureSource="microphone" compact connection={asr} enabled mode="realtime" onImage={() => {}} onTranscript={(text) => setAsrTestTranscripts((items) => [...items, text].slice(-5))} ready sessionId="settings-asr-microphone-test" showScreenshot={false} />
+              <div className="asr-live-test-log" aria-live="polite">{asrTestTranscripts.length ? asrTestTranscripts.map((text, index) => <p key={`${index}-${text.slice(0, 24)}`}><span>识别结果</span>{text}</p>) : <p className="asr-live-test-empty">点击“开始麦克风测试”，允许浏览器访问麦克风后说一句话。</p>}</div>
+            </> : <p className="asr-live-test-empty">先点击“应用语音配置”或“测试实时连接”，再使用麦克风进行真实转写测试。</p>}
+          </section>}
         </div>
         <a className="text-button model-doc-link" href="https://help.aliyun.com/zh/model-studio/qwen-asr-realtime-interaction-process" target="_blank" rel="noreferrer">阿里云实时 ASR 接口文档<ExternalLink size={13} /></a>
       </details>

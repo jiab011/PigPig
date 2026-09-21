@@ -1,11 +1,13 @@
 "use client";
 
 import type { AsrConnection, AsrMode, RealtimeAsrConnection } from '@/lib/asr';
-import { useEffect, useRef, useState } from 'react';
-import { Camera, CircleDot, Loader2, Monitor, Square } from 'lucide-react';
+import { TranscriptAccumulator } from '@/lib/transcript';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { Camera, CircleDot, Loader2, Mic, Monitor, Square } from 'lucide-react';
 import { toast } from 'sonner';
 
 type AudioState = 'idle' | 'connecting' | 'live' | 'finalizing';
+export type AudioControlsHandle = { start: (activation: Promise<boolean>) => Promise<boolean>; flush: () => boolean };
 
 function eventId() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
@@ -79,17 +81,24 @@ registerProcessor('interview-pig-mono-pcm', InterviewPigMonoProcessor);
 `;
 
 type Props = {
+  ref?: Ref<AudioControlsHandle>;
+  captureLabel?: string;
+  captureSource?: 'display' | 'microphone';
   captureAllowed: boolean;
+  compact?: boolean;
   connection: AsrConnection | null;
   enabled: boolean;
   mode?: AsrMode | null;
   onImage: (image: string) => void;
   onTranscript: (text: string) => void;
   ready: boolean;
+  sentencePauseMs?: number;
   sessionId: string;
+  showScreenshot?: boolean;
 };
 
 export default function AudioControls({
+  ref,
   ready,
   mode,
   onTranscript,
@@ -98,10 +107,25 @@ export default function AudioControls({
   enabled,
   captureAllowed,
   connection,
+  captureSource = 'display',
+  compact = false,
+  showScreenshot = true,
+  captureLabel,
+  sentencePauseMs = 1400,
 }: Props) {
   const [state, setState] = useState<AudioState>('idle');
   const [processing, setProcessing] = useState(false);
   const [preview, setPreview] = useState('');
+  const [buffering, setBuffering] = useState(false);
+  const [error, setError] = useState('');
+  const [level, setLevel] = useState(0);
+  const generation = useRef(0);
+  const levelTime = useRef(0);
+  const connectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useImperativeHandle(ref, () => ({
+    start: activation => stateRef.current === 'idle' ? startAudio(activation) : Promise.resolve(false),
+    flush: () => commitSentence(),
+  }));
   const stream = useRef<MediaStream | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const recorderTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -121,7 +145,17 @@ export default function AudioControls({
   const sessionCreated = useRef(false);
   const sessionUpdateSent = useRef(false);
   const pcmBuffer = useRef<number[]>([]);
+  const sentence = useRef(new TranscriptAccumulator());
+  const sentencePartial = useRef('');
+  const sentenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sentencePause = useRef(sentencePauseMs);
   const resolvedMode = mode ?? connection?.mode ?? null;
+  const enabledRef = useRef(enabled);
+  const mountedRef = useRef(true);
+
+  useEffect(() => { enabledRef.current = enabled; }, [enabled]);
+  useEffect(() => { sentencePause.current = sentencePauseMs; }, [sentencePauseMs]);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
 
   useEffect(() => {
     callback.current = onTranscript;
@@ -164,7 +198,51 @@ export default function AudioControls({
     if (current && (current.readyState === WebSocket.OPEN || current.readyState === WebSocket.CONNECTING)) current.close(1000, 'Finished');
   }
 
+  function clearSentenceTimer() {
+    if (sentenceTimer.current) clearTimeout(sentenceTimer.current);
+    sentenceTimer.current = null;
+  }
+
+  function clearSentence() {
+    clearSentenceTimer();
+    sentence.current.clear();
+    sentencePartial.current = '';
+    setBuffering(false);
+    setPreview('');
+  }
+
+  function commitSentence() {
+    clearSentenceTimer();
+    const text = sentence.current.take(sentencePartial.current);
+    sentencePartial.current = '';
+    setBuffering(false);
+    setPreview('');
+    if (text) callback.current(text);
+    return Boolean(text);
+  }
+
+  function scheduleSentenceCommit(delay = sentencePause.current) {
+    clearSentenceTimer();
+    sentenceTimer.current = setTimeout(commitSentence, Math.max(300, Math.min(3000, delay)));
+  }
+
+  function showPartialSentence(text: string) {
+    sentencePartial.current = text;
+    setPreview(sentence.current.preview(text));
+    if (sentence.current.pending) scheduleSentenceCommit();
+  }
+
+  function queueSentence(text: string, serverWaitedForSilence = true) {
+    sentencePartial.current = '';
+    setPreview(sentence.current.add(text));
+    setBuffering(true);
+    // The realtime service already waited about 400 ms of silence before completing this fragment.
+    scheduleSentenceCommit(sentencePause.current - (serverWaitedForSilence ? 400 : 0));
+  }
+
   function resetRealtime() {
+    if (connectTimer.current) clearTimeout(connectTimer.current);
+    connectTimer.current = null;
     captureRealtime.current = false;
     releaseAudioGraph();
     releaseDisplayStream();
@@ -173,8 +251,10 @@ export default function AudioControls({
     sessionCreated.current = false;
     sessionUpdateSent.current = false;
     pcmBuffer.current = [];
-    setPreview('');
+    clearSentence();
     setState('idle');
+    stateRef.current = 'idle';
+    setLevel(0);
   }
 
   function stopFileCapture() {
@@ -188,10 +268,13 @@ export default function AudioControls({
   }
 
   function stopEverything() {
+    generation.current += 1;
     stopped.current = true;
     stopFileCapture();
     resetRealtime();
   }
+
+  function reportError(message: string) { setError(message); toast.error(message); }
 
   // Browser capture owns external resources and must be disposed when the active session changes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -214,7 +297,7 @@ export default function AudioControls({
       const response = await fetch('/api/transcribe', { method: 'POST', body: form });
       const result = (await response.json()) as { text?: string; error?: string };
       if (!response.ok) throw Error(result.error);
-      if (result.text && !stopped.current) callback.current(result.text);
+      if (result.text && !stopped.current) queueSentence(result.text, false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '共享音频识别失败');
       stopFileCapture();
@@ -305,7 +388,12 @@ export default function AudioControls({
     const chunker = new PcmChunker(audioContext.sampleRate);
     worklet.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
       if (!captureRealtime.current) return;
-      pcmBuffer.current.push(...chunker.push(new Float32Array(event.data)));
+      const samples = new Float32Array(event.data);
+      if (performance.now() - levelTime.current > 150) {
+        levelTime.current = performance.now();
+        setLevel(Math.min(100, Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length) * 400));
+      }
+      pcmBuffer.current.push(...chunker.push(samples));
       while (pcmBuffer.current.length >= 1600) {
         const pcm = new Int16Array(1600);
         for (let index = 0; index < pcm.length; index += 1) {
@@ -333,22 +421,30 @@ export default function AudioControls({
     releaseDisplayStream();
     setState('finalizing');
     if (!sendRealtimeEvent({ type: 'session.finish' })) {
+      commitSentence();
       resetRealtime();
       return;
     }
-    finishTimer.current = setTimeout(() => resetRealtime(), 6_500);
+    finishTimer.current = setTimeout(() => { commitSentence(); resetRealtime(); }, 6_500);
   }
 
   function handleRealtimeEvent(raw: unknown, displayStream: MediaStream) {
     if (!raw || typeof raw !== 'object') return;
     const event = raw as Record<string, unknown>;
+    if (event.type === 'error' || event.type === 'conversation.item.input_audio_transcription.failed') {
+      const detail = event.error as { message?: string } | undefined;
+      commitSentence();
+      reportError(detail?.message || '语音模型拒绝了识别请求，请检查模型和接口配置。');
+      resetRealtime(); return;
+    }
     if (event.type === 'interview_pig.relay_ready') {
       relayReady.current = true;
       sendSessionUpdate();
       return;
     }
     if (event.type === 'interview_pig.relay_error') {
-      toast.error(typeof event.message === 'string' ? event.message : '实时转写连接失败。');
+      commitSentence();
+      reportError(typeof event.message === 'string' ? event.message : '实时转写连接失败。');
       resetRealtime();
       return;
     }
@@ -358,6 +454,9 @@ export default function AudioControls({
       return;
     }
     if (event.type === 'session.updated') {
+      if (connectTimer.current) clearTimeout(connectTimer.current);
+      connectTimer.current = null;
+      if (context.current || !captureRealtime.current) return;
       void beginPcmCapture(displayStream).catch((error) => {
         toast.error(error instanceof Error ? error.message : '无法启动实时音频处理。');
         resetRealtime();
@@ -366,7 +465,7 @@ export default function AudioControls({
     }
     if (event.type === 'conversation.item.input_audio_transcription.text') {
       const text = `${typeof event.text === 'string' ? event.text : ''}${typeof event.stash === 'string' ? event.stash : ''}`.trim();
-      if (text) setPreview(text);
+      if (text) showPartialSentence(text);
       return;
     }
     if (event.type === 'conversation.item.input_audio_transcription.completed') {
@@ -374,17 +473,17 @@ export default function AudioControls({
       const item = typeof event.item_id === 'string' ? event.item_id : transcript;
       if (transcript && item && !completedItems.current.has(item)) {
         completedItems.current.add(item);
-        setPreview('');
-        callback.current(transcript);
+        queueSentence(transcript);
       }
       return;
     }
-    if (event.type === 'session.finished') resetRealtime();
+    if (event.type === 'session.finished') { commitSentence(); resetRealtime(); }
   }
 
   function startRealtime(displayStream: MediaStream, asr: RealtimeAsrConnection | null) {
     captureRealtime.current = true;
     completedItems.current.clear();
+    clearSentence();
     relayReady.current = false;
     sessionCreated.current = false;
     sessionUpdateSent.current = false;
@@ -392,6 +491,10 @@ export default function AudioControls({
     const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const relay = new WebSocket(`${scheme}//${location.host}/api/asr/realtime`);
     socket.current = relay;
+    connectTimer.current = setTimeout(() => {
+      reportError('实时语音连接超时，请检查服务地址、模型、Key 和网络。');
+      resetRealtime();
+    }, 20000);
     relay.onopen = () => {
       relay.send(JSON.stringify({ type: 'init', connection: asr || undefined }));
     };
@@ -399,60 +502,86 @@ export default function AudioControls({
       try {
         handleRealtimeEvent(JSON.parse(String(message.data)), displayStream);
       } catch {
+        commitSentence();
         toast.error('实时转写返回了无法识别的数据。');
         resetRealtime();
       }
     };
     relay.onerror = () => {
-      if (stateRef.current !== 'idle') toast.error('实时转写网络连接失败，请重新开始共享。');
+      if (stateRef.current !== 'idle') reportError('实时转写网络连接失败，请重新开始收音。');
     };
     relay.onclose = () => {
       if (socket.current === relay && stateRef.current !== 'idle') {
-        if (stateRef.current !== 'finalizing') toast.error('实时转写连接已关闭，请重新开始共享。');
+        if (stateRef.current !== 'finalizing') reportError('实时转写连接已关闭，请重新开始收音。');
+        commitSentence();
         resetRealtime();
       }
     };
   }
 
-  async function startAudio() {
+  async function startAudio(activation?: Promise<boolean>): Promise<boolean> {
     if (stateRef.current !== 'idle') {
       if (resolvedMode === 'realtime') finishRealtime();
-      else stopFileCapture();
-      return;
+      else { commitSentence(); stopFileCapture(); }
+      return false;
     }
     if (!ready || !resolvedMode) {
-      toast.error('请先在偏好设置中配置系统音频转写服务。');
-      return;
+      reportError('请先在模型与语音设置中配置语音转写服务。');
+      return false;
     }
+    const captureGeneration = ++generation.current;
+    setError('');
+    stateRef.current = 'connecting';
+    setState('connecting');
     try {
-      const displayStream = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
-        audio: true,
-        systemAudio: 'include',
-        surfaceSwitching: 'include',
-      } as DisplayMediaStreamOptions);
-      if (!displayStream.getAudioTracks().length) {
-        displayStream.getTracks().forEach((track) => track.stop());
-        toast.error('没有共享音频。请选择整个屏幕，并勾选“共享系统音频”。');
-        return;
+      const inputStream = captureSource === 'microphone'
+        ? await navigator.mediaDevices.getUserMedia({
+            audio: {
+              autoGainControl: true,
+              echoCancellation: true,
+              noiseSuppression: true,
+            },
+          })
+        : await navigator.mediaDevices.getDisplayMedia({
+            video: true,
+            audio: true,
+            systemAudio: 'include',
+            surfaceSwitching: 'include',
+          } as DisplayMediaStreamOptions);
+      const allowed = activation ? await activation : enabledRef.current;
+      if (!mountedRef.current || !allowed || captureGeneration !== generation.current) {
+        inputStream.getTracks().forEach(track => track.stop());
+        if (captureGeneration === generation.current) resetRealtime();
+        return false;
       }
-      stream.current = displayStream;
-      displayStream.getVideoTracks()[0]?.addEventListener('ended', () => {
-        if (resolvedMode === 'realtime') finishRealtime();
-        else stopFileCapture();
-      });
+      if (!inputStream.getAudioTracks().length) {
+        inputStream.getTracks().forEach((track) => track.stop());
+        reportError(captureSource === 'microphone' ? '没有检测到可用麦克风。' : '没有共享音频。请选择有音频的标签页或整个屏幕，并勾选“共享音频”。');
+        resetRealtime();
+        return false;
+      }
+      stream.current = inputStream;
+      for (const track of inputStream.getTracks()) {
+        track.addEventListener('ended', () => {
+          if (resolvedMode === 'realtime') finishRealtime();
+          else stopFileCapture();
+        });
+      }
       if (resolvedMode === 'realtime') {
         stopped.current = false;
         setState('connecting');
-        startRealtime(displayStream, connection?.mode === 'realtime' ? connection : null);
+        startRealtime(inputStream, connection?.mode === 'realtime' ? connection : null);
       } else {
         stopped.current = false;
         setState('live');
-        startFileCapture(displayStream, connection?.mode === 'transcription' ? connection : null);
+        startFileCapture(inputStream, connection?.mode === 'transcription' ? connection : null);
       }
+      return true;
     } catch (error) {
       stopEverything();
-      toast.error((error as DOMException).name === 'NotAllowedError' ? '已取消屏幕音频共享。' : '此浏览器不支持共享音频，请使用麦克风模式。');
+      const cancelled = (error as DOMException).name === 'NotAllowedError';
+      reportError(cancelled ? (captureSource === 'microphone' ? '麦克风未获授权，点击上方按钮可重试。' : '未开启系统音频共享，点击上方按钮可重试。') : captureSource === 'microphone' ? '无法启动麦克风，请检查设备及浏览器权限。' : '无法共享系统音频，请使用新版 Edge / Chrome，并选择共享音频。');
+      return false;
     }
   }
 
@@ -486,6 +615,7 @@ export default function AudioControls({
   }
 
   const isRealtime = resolvedMode === 'realtime';
+  const isMicrophone = captureSource === 'microphone';
   const isActive = state !== 'idle';
   const status =
     state === 'connecting'
@@ -500,31 +630,33 @@ export default function AudioControls({
           ? '正在收尾最后一句'
           : ready && resolvedMode
             ? isRealtime
-              ? '阿里云实时 ASR 已就绪'
+              ? '服务已配置 · 尚未收音'
               : '音频转写已就绪'
-            : '尚未配置系统音频转写';
+            : '尚未配置语音转写';
 
   return (
-    <div className="audio-tools">
+    <div className={`audio-tools ${compact ? 'audio-tools-compact' : ''}`}>
       <div className="audio-tool-actions">
         <button
           aria-pressed={isActive}
           disabled={!enabled || state === 'finalizing'}
-          onClick={startAudio}
+          onClick={() => void startAudio()}
           className={isActive ? 'active' : ''}
-          title={isRealtime ? '共享系统音频并实时转写' : '共享系统音频'}
+          title={captureLabel || (isMicrophone ? '使用麦克风测试实时转写' : isRealtime ? '共享系统音频并实时转写' : '共享系统音频')}
         >
-          {state === 'connecting' || processing ? <Loader2 size={15} className="spin" /> : isActive ? <Square size={14} /> : <Monitor size={15} />}
-          {state === 'finalizing' ? '正在收尾' : isActive ? '停止共享音频' : '浏览器音频'}
+          {state === 'connecting' || processing ? <Loader2 size={15} className="spin" /> : isActive ? <Square size={14} /> : isMicrophone ? <Mic size={15} /> : <Monitor size={15} />}
+          {captureLabel ? `${isActive ? '停止' : ''}${captureLabel}` : state === 'finalizing' ? '正在收尾' : isActive ? isMicrophone ? '停止麦克风测试' : '停止共享音频' : isMicrophone ? '开始麦克风测试' : '浏览器音频'}
         </button>
-        <button disabled={!enabled || !captureAllowed} onClick={screenshot} title="截取当前屏幕题目">
+        {showScreenshot && captureSource === 'display' && <button disabled={!enabled || !captureAllowed} onClick={screenshot} title="截取当前屏幕题目">
           <Camera size={15} />截图
-        </button>
+        </button>}
       </div>
+      {state === 'live' && isRealtime && <div className="audio-level"><meter aria-label={`${captureLabel || '音频'}输入音量`} min={0} max={100} value={level} /><span>{level > 2 ? '检测到音频' : '正在监听 · 暂无声音'}</span></div>}
+      {error && <p className="audio-inline-error" role="alert">{error}</p>}
       <div className={`audio-asr-status ${state}`} role="status">
         <CircleDot size={13} />{status}
       </div>
-      {preview && <p className="audio-preview"><span>识别中</span>{preview}</p>}
+      {preview && <p className="audio-preview"><span>{buffering ? '等待成句' : '识别中'}</span>{preview}</p>}
     </div>
   );
 }

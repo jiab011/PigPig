@@ -7,6 +7,7 @@ import {
   realtimeAsrConfiguration,
 } from '@/lib/server';
 import { z } from 'zod';
+import { decodePcm, taskEvent, taskRequest } from '@/lib/asr-protocol';
 
 const relayMessage = z.discriminatedUnion('type', [
   z.object({
@@ -41,7 +42,7 @@ function close(socket: WorkerSocket | null, code = 1000, reason = 'Closed') {
 export async function GET(request: Request) {
   try {
     mutationGuard(request);
-    identity(request);
+    await identity(request);
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       throw new HttpError('实时转写连接需要 WebSocket 升级请求。', 426);
     }
@@ -55,6 +56,11 @@ export async function GET(request: Request) {
     let initialized = false;
     let initializing = false;
     let closed = false;
+    let taskProtocol = false;
+    let taskStarted = false;
+    let taskRequested = false;
+    let model = '';
+    const taskId = crypto.randomUUID();
 
     const sendError = (message: string) =>
       send(server, { type: 'interview_pig.relay_error', message });
@@ -84,14 +90,17 @@ export async function GET(request: Request) {
       } catch {
         throw new HttpError('实时语音服务地址不正确，请检查 WSS URL。');
       }
-      url.searchParams.set('model', config.model);
+      taskProtocol = /\/inference\/?$/.test(url.pathname);
+      model = config.model;
+      if (!taskProtocol) url.searchParams.set('model', config.model);
       const response = await fetch(url.toString().replace(/^wss:/, 'https:'), {
         headers: {
           Upgrade: 'websocket',
           Authorization: `Bearer ${config.key}`,
           'OpenAI-Beta': 'realtime=v1',
         },
-        redirect: 'error',
+        // Workers supports manual redirect handling; non-2xx responses are rejected below.
+        redirect: 'manual',
       });
       if (!response.webSocket) {
         const message =
@@ -101,15 +110,19 @@ export async function GET(request: Request) {
         throw new HttpError(message, 502);
       }
 
+      if (closed) { response.webSocket.accept(); close(response.webSocket); return; }
+
       upstream = response.webSocket;
       upstream.accept({ allowHalfOpen: true });
       upstream.addEventListener('message', (event) => {
         if (closed || server.readyState !== 1) return;
-        if (typeof event.data === 'string') {
-          server.send(event.data);
-        } else if (event.data instanceof ArrayBuffer) {
-          server.send(new TextDecoder().decode(event.data));
-        }
+        const text = typeof event.data === 'string' ? event.data : event.data instanceof ArrayBuffer ? new TextDecoder().decode(event.data) : '';
+        if (!taskProtocol) { if (text) server.send(text); return; }
+        try {
+          const mapped = taskEvent(JSON.parse(text));
+          if (mapped?.type === 'session.updated') taskStarted = true;
+          if (mapped) send(server, mapped);
+        } catch { sendError('语音服务返回了无法识别的数据。'); }
       });
       upstream.addEventListener('error', () => {
         if (!closed) sendError('阿里云实时语音连接中断，请检查网络或重新开始共享。');
@@ -119,6 +132,7 @@ export async function GET(request: Request) {
       });
       initialized = true;
       send(server, { type: 'interview_pig.relay_ready' });
+      if (taskProtocol) send(server, { type: 'session.created' });
     };
 
     const receive = async (data: unknown) => {
@@ -145,7 +159,12 @@ export async function GET(request: Request) {
         if (!initialized || !upstream || upstream.readyState !== 1) {
           throw new HttpError('实时转写正在连接，请稍候。');
         }
-        upstream.send(JSON.stringify(parsed.data.event));
+        if (taskProtocol) {
+          const event = parsed.data.event;
+          if (event.type === 'session.update' && !taskRequested) { taskRequested = true; upstream.send(JSON.stringify(taskRequest(taskId, model, 'run-task'))); }
+          else if (event.type === 'input_audio_buffer.append' && taskStarted) upstream.send(decodePcm(event.audio));
+          else if (event.type === 'session.finish') { if (taskRequested) upstream.send(JSON.stringify(taskRequest(taskId, model, 'finish-task'))); else stop(); }
+        } else upstream.send(JSON.stringify(parsed.data.event));
       } catch (error) {
         sendError(
           error instanceof HttpError

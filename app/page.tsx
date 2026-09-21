@@ -1,2 +1,3 @@
 import InterviewApp from './interview-app';
-export default function Page() { return <InterviewApp />; }
+import AuthGate from './auth-gate';
+export default function Page() { return <AuthGate><InterviewApp /></AuthGate>; }

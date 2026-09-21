@@ -1,0 +1,34 @@
+.connection-live-test,.asr-live-test{margin-top:20px;border:1px solid #dfeae3;border-radius:10px;background:#fbfdfc;overflow:hidden}
+.connection-live-test-heading,.asr-live-test-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:16px 17px 12px}
+.connection-live-test-heading h3,.asr-live-test-heading h3{display:flex;align-items:center;gap:7px;margin:0;color:#2f5543;font-size:14px}
+.connection-live-test-heading p,.asr-live-test-heading p{margin:6px 0 0;color:#718178;font-size:12px;line-height:1.65}
+.connection-live-test-log{display:flex;flex-direction:column;gap:8px;min-height:110px;max-height:230px;overflow:auto;padding:4px 17px 15px}
+.connection-test-message{max-width:88%;margin:0;padding:9px 11px;border-radius:8px;background:#f0f5f2;color:#365345;font-size:12px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.connection-test-message.user{align-self:flex-end;background:#e7f4eb;color:#28704e}
+.connection-test-message.assistant{align-self:flex-start}
+.connection-test-message span,.asr-live-test-log span{display:block;margin-bottom:3px;font-size:10px;color:#768a7e}
+.connection-test-message.pending{display:flex;align-items:center;gap:6px}
+.connection-live-test-empty,.asr-live-test-empty{margin:0;padding:10px 17px 15px;color:#7d8e85;font-size:12px;line-height:1.7}
+.connection-live-test-form{display:flex;align-items:stretch;gap:9px;padding:12px 17px;border-top:1px solid #e7efe9;background:#fff}
+.connection-live-test-form textarea{flex:1;min-width:0;resize:vertical;border:1px solid #dbe8df;border-radius:7px;padding:9px 10px;background:#fbfdfc;color:#304d3d;font:inherit;font-size:12px;line-height:1.5}
+.connection-live-test-form textarea:focus{outline:2px solid #b9dcc6;outline-offset:1px}
+.connection-live-test-form button{align-self:flex-end;white-space:nowrap}
+.asr-live-test{margin:16px 0 0}
+.asr-live-test .audio-tools{padding:10px 17px;border-top:1px solid #e7efe9;border-bottom:1px solid #e7efe9;background:#f7fbf8}
+.audio-tools-compact .audio-preview{margin:2px 0 0}
+.asr-live-test-log{display:flex;flex-direction:column;gap:7px;min-height:72px;padding:12px 17px 16px}
+.asr-live-test-log p{margin:0;padding:8px 10px;border-radius:7px;background:#eef6f0;color:#365345;font-size:12px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.asr-live-test-log .asr-live-test-empty{padding:0;background:transparent;color:#7d8e85}
+@media(max-width:767px){.connection-live-test-heading,.asr-live-test-heading{gap:10px;padding:14px 15px 10px}.connection-live-test-form{flex-direction:column;padding:10px 15px}.connection-live-test-form button{align-self:stretch;justify-content:center}.connection-live-test-log,.asr-live-test-log{padding-left:15px;padding-right:15px}.connection-test-message{max-width:95%}}
+/* Dark appearance for the existing model and ASR live tests. */
+.connection-live-test,.asr-live-test{background:#0a1223;border-color:#303c52}
+.connection-live-test-heading h3,.asr-live-test-heading h3{color:#e4edf9}
+.connection-live-test-heading p,.asr-live-test-heading p,.connection-live-test-empty,.asr-live-test-empty{color:#9cacc4}
+.connection-test-message,.asr-live-test-log p{background:#18243a;color:#dce8f9}
+.connection-test-message.user{background:#353020;color:#f4e4af}
+.connection-test-message span,.asr-live-test-log span{color:#9eb1ce}
+.connection-live-test-form{background:#0d1628;border-color:#303c52}
+.connection-live-test-form textarea{background:#090f1f;border-color:#3e4e68;color:#e1eaf8}
+.connection-live-test-form textarea:focus{outline-color:#ddc655}
+.asr-live-test .audio-tools{background:#0d1628;border-color:#303c52}
+.asr-live-test-log .asr-live-test-empty{color:#9cacc4}
