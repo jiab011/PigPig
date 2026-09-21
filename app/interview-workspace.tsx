@@ -196,7 +196,7 @@ export default function InterviewWorkspace(props: Props) {
     } else if (current.session.status === 'active' && current.preferences.voiceTrigger && matchesVoiceTrigger(text, current.preferences.keywords) && Date.now() - lastTrigger.current > 4000) {
       const question = pendingInterviewer.current || latestVoiceQuestion(transcriptRef.current, current.session.interviewMethod);
       if (question && !busyRef.current) { lastTrigger.current = Date.now(); void askRef.current(question, true); }
-      else if (!question) toast.info('已识别触发词，请先开启系统音频接收面试官的问题，或手动输入问题。');
+      else if (!question) toast.info('已识别触发词，但尚未捕获面试官问题，请确认系统音频正在识别。');
     }
   }
 
@@ -296,7 +296,17 @@ export default function InterviewWorkspace(props: Props) {
     const recentVoiceQuestion = latestVoiceQuestion(transcriptRef.current, current.session.interviewMethod);
     const capturedQuestion = current.session.interviewMethod === 'phone' ? recentVoiceQuestion : pendingInterviewer.current || recentVoiceQuestion;
     const submitted = (question ?? (inputRef.current || (current.session.mode !== 'mock' ? capturedQuestion : '') || (imageRef.current.length ? '请分析截图中的题目并给出答案。' : ''))).trim();
-    if (!submitted) { toast.info(current.session.interviewMethod === 'phone' ? '请先允许手机麦克风收取面试声音，或手动输入问题。' : '请先输入问题，或共享系统音频接收面试官的问题。'); return; }
+    if (!submitted) {
+      const message = current.session.mode === 'interview'
+        ? current.session.interviewMethod === 'phone'
+          ? '尚未识别到面试声音，请确认手机麦克风已开启。'
+          : '尚未识别到面试官问题，请确认系统音频已开启。'
+        : current.session.mode === 'mock'
+          ? '请先说出或输入你的回答。'
+          : '请先输入题目或上传题目截图。';
+      toast.info(message);
+      return;
+    }
     if (automaticTimer.current) clearTimeout(automaticTimer.current);
     const attached = [...imageRef.current];
     const prompt = current.session.mode === 'mock' ? `面试官问题：${mockQuestions[current.session.messages.length % mockQuestions.length]}\n\n我的回答：${submitted}` : submitted;
@@ -382,7 +392,7 @@ export default function InterviewWorkspace(props: Props) {
     if (next === 'active' && asrMode) {
       if (session.mode !== 'mock' && !phoneInterview) await systemAudio.current?.start(activation);
       await microphoneAudio.current?.start(activation);
-    } else if (next === 'active') toast.info('面试已开始；尚未配置语音服务，可手动输入问题。');
+    } else if (next === 'active') toast.info(session.mode === 'interview' ? '面试已开始；尚未配置语音服务，语音转写暂不可用。' : '练习已开始；尚未配置语音服务，可继续使用文字输入。');
     try { await activation; } finally { if (alive.current) setStatusBusy(false); }
   }
 
@@ -395,9 +405,9 @@ export default function InterviewWorkspace(props: Props) {
         <div className="room-transcript-scroll" ref={transcriptBody} aria-label="对话记录" role="log" aria-live="polite">
           {session.mode === 'mock' && !complete && <div className="mock-prompt"><span><Mic size={16} />第 {session.messages.length + 1} 题</span><h3>{mockQuestions[session.messages.length % mockQuestions.length]}</h3><p>输入或说出你的回答，点击快答获取反馈。</p></div>}
           {(!transcripts.length ? session.messages.map(message => <article key={message.id} className="transcript-item manual"><div className="transcript-item-header"><UserRound size={19} /><span>问题</span><button onClick={() => setSelectedId(message.id)}>查看回答</button><button onClick={() => copy(message.question)}>复制</button></div><button className="transcript-bubble legacy-question" onClick={() => setSelectedId(message.id)}>{message.question}</button></article>) : transcripts.map(item => <article key={item.id} className={`transcript-item ${item.speaker}`}><div className="transcript-item-header"><span className="speaker-avatar">{item.speaker === 'me' ? <PiggyBank size={17} /> : item.speaker === 'interviewer' ? <UserRound size={17} /> : item.speaker === 'phone' ? <Smartphone size={16} /> : <PencilIcon />}</span><span>{speakerName[item.speaker]}</span><time>{new Date(item.time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</time>{item.correction && <span className={`transcript-correction ${item.correction}`} title={item.correctionNote}>{item.correction === 'pending' ? <Loader2 size={11} className="spin" /> : item.correction === 'corrected' || item.correction === 'unchanged' ? <Sparkles size={11} /> : <ShieldCheck size={11} />}{item.correction === 'pending' ? 'AI 理解中' : item.correction === 'corrected' ? 'AI 已纠错' : item.correction === 'unchanged' ? 'AI 已复核' : '保留原文'}</span>}<button onClick={() => copy(item.text)}>复制</button><button disabled={busy || complete} onClick={() => void ask(item.text, true)}>快答</button></div><div className={`transcript-bubble ${item.correction === 'pending' ? 'is-correcting' : ''}`}>{item.text}</div>{item.originalText && item.originalText !== item.text && <details className="transcript-original"><summary>查看原始识别</summary><p>{item.originalText}</p>{item.correctionNote && <small>{item.correctionNote}</small>}</details>}{unsavedTranscripts.includes(item.id) && <button className="save-retry" onClick={() => void persistTranscript(item)}>此条尚未保存，点击重试</button>}</article>))}
-          {!transcripts.length && !session.messages.length && session.mode !== 'mock' && <div className="room-empty transcript-placeholder">{phoneInterview ? <Smartphone size={32} /> : <Mic size={32} />}<h2>{phoneInterview ? '等待手机面试声音' : '准备好，开始交流'}</h2><p>{phoneInterview ? '在手机浏览器中允许麦克风；通话时建议开启扬声器或免提，识别后点击快答。' : '开启音频转写，或在下方手动输入问题。'}</p><div className="room-suggestions">{['请做一个简单的自我介绍', '介绍一个最有挑战的项目', '你的优势是什么？'].map(question => <button key={question} onClick={() => setInput(question)}>{question}<ChevronRight size={14} /></button>)}</div></div>}
+          {!transcripts.length && !session.messages.length && session.mode !== 'mock' && <div className="room-empty transcript-placeholder">{phoneInterview ? <Smartphone size={32} /> : <Mic size={32} />}<h2>{phoneInterview ? '等待手机面试声音' : session.mode === 'interview' ? '准备好，开始交流' : '输入或上传题目'}</h2><p>{phoneInterview ? '在手机浏览器中允许麦克风；通话时建议开启扬声器或免提，识别后点击快答。' : session.mode === 'interview' ? '开启系统音频转写，快答会读取最近识别到的面试官问题。' : '在下方输入题目，或使用截图和图片上传识别题目。'}</p>{session.mode !== 'interview' && <div className="room-suggestions">{['请做一个简单的自我介绍', '介绍一个最有挑战的项目', '你的优势是什么？'].map(question => <button key={question} onClick={() => setInput(question)}>{question}<ChevronRight size={14} /></button>)}</div>}</div>}
         </div>
-        <form className="room-composer" onSubmit={event => { event.preventDefault(); void ask(); }}><label htmlFor="room-input" className="sr-only">{session.mode === 'mock' ? '输入你的回答' : '输入面试问题'}</label><textarea id="room-input" disabled={complete} value={input} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(); } }} placeholder={session.mode === 'mock' ? '在这里输入你的回答，回车发送' : '如有突发情况或文字问题，可以在这里手动输入，回车发送'} /><div className="room-composer-footer"><span>Shift + Enter 换行</span><button type="submit" className="icon-button" aria-label="发送问题" disabled={busy || complete || (!input.trim() && !images.length)}><Send size={17} /></button></div></form>
+        {session.mode !== 'interview' && <form className="room-composer" onSubmit={event => { event.preventDefault(); void ask(); }}><label htmlFor="room-input" className="sr-only">{session.mode === 'mock' ? '输入你的回答' : '输入笔试题目'}</label><textarea id="room-input" disabled={complete} value={input} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(); } }} placeholder={session.mode === 'mock' ? '在这里输入你的回答，回车发送' : '在这里输入笔试题目，回车发送'} /><div className="room-composer-footer"><span>Shift + Enter 换行</span><button type="submit" className="icon-button" aria-label={session.mode === 'mock' ? '发送回答' : '发送题目'} disabled={busy || complete || (!input.trim() && !images.length)}><Send size={17} /></button></div></form>}
       </section>
       <div
         className="room-mobile-divider"

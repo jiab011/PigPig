@@ -151,11 +151,18 @@ try {
   session.transcripts = [{ ...transcript('interviewer', '请介绍一下 React 的虚拟 DOM。'), originalText: '请介绍下瑞艾克特的虚你 DOM', correction: 'corrected', correctionNote: '修正技术术语' }];
   const workspaceMarkup = renderToStaticMarkup(React.createElement(Workspace, { visible: true, session, documents: [], connection: null, asrConnection: null, asrMode: null, aiReady: true, preferences: defaultPreferences, onPreferences() {}, onUpdate: async () => true, onStatus: async () => true, onExit() {}, onModelSettings() {}, onExport() {} }));
   for (const label of ['系统音频 · 面试官', '麦克风 · 我', 'AI 会智能纠错', 'AI 已纠错', '查看原始识别', 'Ctrl + Enter', '上一条回答', '下一条回答', '上一个回答']) assert.ok(workspaceMarkup.includes(label));
+  assert.equal(workspaceMarkup.includes('id="room-input"'), false, 'live interview does not render the manual question composer');
+  assert.equal(workspaceMarkup.includes('突发情况或文字问题'), false, 'live interview does not reserve space for the old fallback prompt');
   const largeWorkspaceMarkup = renderToStaticMarkup(React.createElement(Workspace, { visible: true, session, documents: [], connection: null, asrConnection: null, asrMode: null, aiReady: true, preferences: { ...defaultPreferences, fontSize: '大号' }, onPreferences() {}, onUpdate: async () => true, onStatus: async () => true, onExit() {}, onModelSettings() {}, onExport() {} }));
   for (const marker of ['data-font-size="大号"', '--answer-font-size:22px', '--transcript-font-size:19px', '--room-content-font-size:17px', '--room-meta-font-size:14px']) assert.ok(largeWorkspaceMarkup.includes(marker), `large font setting is not applied: ${marker}`);
   const phoneSession = { ...session, interviewMethod: 'phone', transcripts: [{ ...transcript('phone', '最近的手机面试问题'), correction: 'unchanged' }] };
   const phoneMarkup = renderToStaticMarkup(React.createElement(Workspace, { visible: true, session: phoneSession, documents: [], connection: null, asrConnection: null, asrMode: 'aliyun', aiReady: true, preferences: defaultPreferences, onPreferences() {}, onUpdate: async () => true, onStatus: async () => true, onExit() {}, onModelSettings() {}, onExport() {} }));
   for (const label of ['手机面试', '手机麦克风 · 面试对话', '最近的手机面试问题', 'Ctrl + Enter', '调整实时对话与回答区域的高度']) assert.ok(phoneMarkup.includes(label), `missing phone workspace label: ${label}`);
+  assert.equal(phoneMarkup.includes('id="room-input"'), false, 'phone interview does not render the manual question composer');
+  const mockSession = { ...session, mode: 'mock', status: 'active', messages: [], transcripts: [] };
+  const mockMarkup = renderToStaticMarkup(React.createElement(Workspace, { visible: true, session: mockSession, documents: [], connection: null, asrConnection: null, asrMode: null, aiReady: true, preferences: defaultPreferences, onPreferences() {}, onUpdate: async () => true, onStatus: async () => true, onExit() {}, onModelSettings() {}, onExport() {} }));
+  assert.ok(mockMarkup.includes('id="room-input"'), 'mock interview keeps the candidate answer composer');
+  assert.ok(mockMarkup.includes('在这里输入你的回答'), 'mock interview keeps its answer guidance');
   const emptyPhoneSession = { ...phoneSession, messages: [], transcripts: [] };
   const emptyPhoneMarkup = renderToStaticMarkup(React.createElement(Workspace, { visible: true, session: emptyPhoneSession, documents: [], connection: null, asrConnection: null, asrMode: 'aliyun', aiReady: true, preferences: defaultPreferences, onPreferences() {}, onUpdate: async () => true, onStatus: async () => true, onExit() {}, onModelSettings() {}, onExport() {} }));
   for (const label of ['手机浏览器中使用本页面', '允许手机麦克风', '快答会读取最近一条转写']) assert.ok(emptyPhoneMarkup.includes(label), `missing empty phone workspace guidance: ${label}`);
