@@ -155,7 +155,11 @@ try {
   for (const marker of ['data-font-size="大号"', '--answer-font-size:22px', '--transcript-font-size:19px', '--room-content-font-size:17px', '--room-meta-font-size:14px']) assert.ok(largeWorkspaceMarkup.includes(marker), `large font setting is not applied: ${marker}`);
   const phoneSession = { ...session, interviewMethod: 'phone', transcripts: [{ ...transcript('phone', '最近的手机面试问题'), correction: 'unchanged' }] };
   const phoneMarkup = renderToStaticMarkup(React.createElement(Workspace, { visible: true, session: phoneSession, documents: [], connection: null, asrConnection: null, asrMode: 'aliyun', aiReady: true, preferences: defaultPreferences, onPreferences() {}, onUpdate: async () => true, onStatus: async () => true, onExit() {}, onModelSettings() {}, onExport() {} }));
-  for (const label of ['手机面试', '手机浏览器中使用本页面', '手机麦克风 · 面试对话', '允许手机麦克风', '快答会读取最近一条转写', '最近的手机面试问题', 'Ctrl + Enter']) assert.ok(phoneMarkup.includes(label), `missing phone workspace label: ${label}`);
+  for (const label of ['手机面试', '手机麦克风 · 面试对话', '最近的手机面试问题', 'Ctrl + Enter', '调整实时对话与回答区域的高度']) assert.ok(phoneMarkup.includes(label), `missing phone workspace label: ${label}`);
+  const emptyPhoneSession = { ...phoneSession, messages: [], transcripts: [] };
+  const emptyPhoneMarkup = renderToStaticMarkup(React.createElement(Workspace, { visible: true, session: emptyPhoneSession, documents: [], connection: null, asrConnection: null, asrMode: 'aliyun', aiReady: true, preferences: defaultPreferences, onPreferences() {}, onUpdate: async () => true, onStatus: async () => true, onExit() {}, onModelSettings() {}, onExport() {} }));
+  for (const label of ['手机浏览器中使用本页面', '允许手机麦克风', '快答会读取最近一条转写']) assert.ok(emptyPhoneMarkup.includes(label), `missing empty phone workspace guidance: ${label}`);
+  assert.equal(phoneMarkup.includes('手机浏览器中使用本页面'), false, 'phone guidance is hidden once the conversation starts');
   assert.equal(phoneMarkup.includes('系统音频 · 面试官'), false, 'phone mode renders only the microphone source');
   console.log('PASS: buffered sentence merging and adjustable pauses, computer/phone interview modes, latest-message quick answer selection, voice triggers, contextual transcript correction and safe fallback, per-source context, resume and answer history, model instructions, screenshots, validation, practice fallback, and server-rendered workspaces.');
 } finally {

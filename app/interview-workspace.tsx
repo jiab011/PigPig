@@ -70,10 +70,12 @@ export default function InterviewWorkspace(props: Props) {
   const [capturing, setCapturing] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
   const [countdown, setCountdown] = useState(0);
-  const [mobilePane, setMobilePane] = useState<'transcript' | 'answer'>('transcript');
+  const [mobileTranscriptSize, setMobileTranscriptSize] = useState(34);
   const systemAudio = useRef<AudioControlsHandle>(null);
   const microphoneAudio = useRef<AudioControlsHandle>(null);
   const transcriptBody = useRef<HTMLDivElement>(null);
+  const roomColumns = useRef<HTMLDivElement>(null);
+  const mobileTranscriptSizeRef = useRef(34);
   const latest = useRef(props);
   const transcriptRef = useRef(transcripts);
   const imageRef = useRef(images);
@@ -112,6 +114,10 @@ export default function InterviewWorkspace(props: Props) {
     alive.current = true;
     return () => { alive.current = false; request.current?.abort(); if (automaticTimer.current) clearTimeout(automaticTimer.current); };
   }, []);
+  useEffect(() => {
+    const saved = Number(window.localStorage.getItem('pig-mobile-transcript-size'));
+    if (Number.isFinite(saved) && saved >= 22 && saved <= 55) applyMobileSplit(saved, true);
+  }, []);
   useEffect(() => { transcriptBody.current?.scrollTo({ top: transcriptBody.current.scrollHeight, behavior: 'instant' }); }, [transcripts.length]);
   useEffect(() => { if ((!running || !visible) && automaticTimer.current) clearTimeout(automaticTimer.current); }, [running, visible]);
   useEffect(() => {
@@ -124,6 +130,22 @@ export default function InterviewWorkspace(props: Props) {
     const timer = setTimeout(() => void askRef.current(inputRef.current || '请分析截图中的题目并给出答案。'), 3000);
     return () => { clearTimeout(reset); clearInterval(clock); clearTimeout(timer); };
   }, [images, preferences.screenshotAuto, busy, complete, visible]);
+
+  function applyMobileSplit(value: number, commit = false) {
+    const next = Math.min(55, Math.max(22, value));
+    mobileTranscriptSizeRef.current = next;
+    roomColumns.current?.style.setProperty('--mobile-transcript-size', `${next}%`);
+    if (commit) {
+      setMobileTranscriptSize(next);
+      window.localStorage.setItem('pig-mobile-transcript-size', String(next));
+    }
+  }
+
+  function resizeMobileSplit(clientY: number) {
+    const bounds = roomColumns.current?.getBoundingClientRect();
+    if (!bounds?.height) return;
+    applyMobileSplit(((clientY - bounds.top) / bounds.height) * 100);
+  }
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (!latest.current.visible) return;
@@ -282,7 +304,6 @@ export default function InterviewWorkspace(props: Props) {
     busyRef.current = true;
     setBusy(true);
     setPendingQuestion(prompt);
-    setMobilePane('answer');
     const controller = new AbortController();
     request.current = controller;
     let generated: Message | null = null;
@@ -367,11 +388,10 @@ export default function InterviewWorkspace(props: Props) {
 
   return <div className="interview-room" data-font-size={preferences.fontSize} style={fontStyle}>
     <header className="room-header"><div className="room-title"><button className="icon-button" aria-label="返回面试列表" onClick={() => { if (busy) { toast.info('请等待回答生成并保存后再返回'); return; } onExit(); }}><ArrowLeft size={20} /></button><h1>{session.title}</h1><ClipboardList size={17} className="muted" /></div><div className="room-header-actions"><span className={`room-timer ${running ? 'running' : ''}`}><i />{formatTime(session.duration)}</span><InterviewSettings value={preferences} onChange={onPreferences} model={model} onModelSettings={() => { if (busy) { toast.info('请等待当前回答完成'); return; } onModelSettings(); }} /><button className="primary" disabled={statusBusy || busy} onClick={() => changeStatus(running ? 'ready' : 'active')}>{statusBusy ? <Loader2 size={16} className="spin" /> : running ? <Pause size={16} /> : <Play size={16} fill="currentColor" />}{running ? '暂停面试' : complete ? '继续面试' : '开始面试'}</button>{running && <button className="icon-button" title="结束面试" aria-label="结束面试" disabled={busy || statusBusy} onClick={() => changeStatus('complete')}><Square size={17} /></button>}</div></header>
-    <div className="room-mobile-tabs"><button aria-pressed={mobilePane === 'transcript'} onClick={() => setMobilePane('transcript')}>语音与对话</button><button aria-pressed={mobilePane === 'answer'} onClick={() => setMobilePane('answer')}>回答建议 {messages.length > 0 && <span>{messages.length}</span>}</button></div>
-    <div className={`room-columns show-${mobilePane}`}>
-      <section className="room-transcript"><div className="room-strip transcript-strip"><ShieldCheck size={14} /><span>{phoneInterview ? aiReady ? '手机面试 · AI 会纠错并理解手机麦克风中的对话' : '手机面试 · 面试猪运行在手机，仅使用手机麦克风' : aiReady ? 'AI 会智能纠错并结合上下文理解真实意图，原始识别可随时核对' : '系统音频是面试官，麦克风是我'}</span></div>
+    <div ref={roomColumns} className="room-columns" style={{ '--mobile-transcript-size': `${mobileTranscriptSize}%` } as CSSProperties}>
+      <section className="room-transcript" aria-label="实时语音与对话"><div className="room-strip transcript-strip"><ShieldCheck size={14} /><span>{phoneInterview ? aiReady ? '手机面试 · AI 会纠错并理解手机麦克风中的对话' : '手机面试 · 面试猪运行在手机，仅使用手机麦克风' : aiReady ? 'AI 会智能纠错并结合上下文理解真实意图，原始识别可随时核对' : '系统音频是面试官，麦克风是我'}</span></div>
         <div className={`room-audio-sources ${phoneInterview ? 'phone-only' : ''}`}>{!phoneInterview && <AudioControls ref={systemAudio} sessionId={`${session.id}-system`} enabled={running && visible} captureAllowed={false} ready={!!asrMode} sentencePauseMs={preferences.sentencePauseMs} mode={asrMode} connection={asrConnection} onTranscript={text => receiveTranscript(text, 'interviewer')} onImage={() => {}} showScreenshot={false} captureLabel="系统音频 · 面试官" />}<AudioControls ref={microphoneAudio} sessionId={`${session.id}-mic`} enabled={running && visible} captureAllowed={false} ready={!!asrMode} sentencePauseMs={preferences.sentencePauseMs} mode={asrMode} connection={asrConnection} onTranscript={text => receiveTranscript(text, phoneInterview ? 'phone' : 'me')} onImage={() => {}} showScreenshot={false} captureSource="microphone" captureLabel={phoneInterview ? '手机麦克风 · 面试对话' : '麦克风 · 我'} /></div>
-        {!running && !complete && <div className={`room-capture-hint ${phoneInterview ? 'phone-hint' : ''}`}>{phoneInterview ? <><Smartphone size={14} />请在手机浏览器中使用本页面。点击“开始面试”后允许手机麦克风；通话时建议开启扬声器或免提，快答会读取最近一条转写。</> : '点击“开始面试”后，分别开启系统音频和麦克风。'}</div>}
+        {!running && !complete && !transcripts.length && !session.messages.length && <div className={`room-capture-hint ${phoneInterview ? 'phone-hint' : ''}`}>{phoneInterview ? <><Smartphone size={14} />请在手机浏览器中使用本页面。点击“开始面试”后允许手机麦克风；通话时建议开启扬声器或免提，快答会读取最近一条转写。</> : '点击“开始面试”后，分别开启系统音频和麦克风。'}</div>}
         <div className="room-transcript-scroll" ref={transcriptBody} aria-label="对话记录" role="log" aria-live="polite">
           {session.mode === 'mock' && !complete && <div className="mock-prompt"><span><Mic size={16} />第 {session.messages.length + 1} 题</span><h3>{mockQuestions[session.messages.length % mockQuestions.length]}</h3><p>输入或说出你的回答，点击快答获取反馈。</p></div>}
           {(!transcripts.length ? session.messages.map(message => <article key={message.id} className="transcript-item manual"><div className="transcript-item-header"><UserRound size={19} /><span>问题</span><button onClick={() => setSelectedId(message.id)}>查看回答</button><button onClick={() => copy(message.question)}>复制</button></div><button className="transcript-bubble legacy-question" onClick={() => setSelectedId(message.id)}>{message.question}</button></article>) : transcripts.map(item => <article key={item.id} className={`transcript-item ${item.speaker}`}><div className="transcript-item-header"><span className="speaker-avatar">{item.speaker === 'me' ? <PiggyBank size={17} /> : item.speaker === 'interviewer' ? <UserRound size={17} /> : item.speaker === 'phone' ? <Smartphone size={16} /> : <PencilIcon />}</span><span>{speakerName[item.speaker]}</span><time>{new Date(item.time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</time>{item.correction && <span className={`transcript-correction ${item.correction}`} title={item.correctionNote}>{item.correction === 'pending' ? <Loader2 size={11} className="spin" /> : item.correction === 'corrected' || item.correction === 'unchanged' ? <Sparkles size={11} /> : <ShieldCheck size={11} />}{item.correction === 'pending' ? 'AI 理解中' : item.correction === 'corrected' ? 'AI 已纠错' : item.correction === 'unchanged' ? 'AI 已复核' : '保留原文'}</span>}<button onClick={() => copy(item.text)}>复制</button><button disabled={busy || complete} onClick={() => void ask(item.text, true)}>快答</button></div><div className={`transcript-bubble ${item.correction === 'pending' ? 'is-correcting' : ''}`}>{item.text}</div>{item.originalText && item.originalText !== item.text && <details className="transcript-original"><summary>查看原始识别</summary><p>{item.originalText}</p>{item.correctionNote && <small>{item.correctionNote}</small>}</details>}{unsavedTranscripts.includes(item.id) && <button className="save-retry" onClick={() => void persistTranscript(item)}>此条尚未保存，点击重试</button>}</article>))}
@@ -379,7 +399,38 @@ export default function InterviewWorkspace(props: Props) {
         </div>
         <form className="room-composer" onSubmit={event => { event.preventDefault(); void ask(); }}><label htmlFor="room-input" className="sr-only">{session.mode === 'mock' ? '输入你的回答' : '输入面试问题'}</label><textarea id="room-input" disabled={complete} value={input} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(); } }} placeholder={session.mode === 'mock' ? '在这里输入你的回答，回车发送' : '如有突发情况或文字问题，可以在这里手动输入，回车发送'} /><div className="room-composer-footer"><span>Shift + Enter 换行</span><button type="submit" className="icon-button" aria-label="发送问题" disabled={busy || complete || (!input.trim() && !images.length)}><Send size={17} /></button></div></form>
       </section>
-      <section className="room-answer"><div className="room-strip answer-strip"><ShieldCheck size={14} /><span>{aiReady ? 'AI 生成回答，仅供参考，请仔细甄别' : '练习示例模式 · 配置模型后生成真实 AI 回答'}</span></div>
+      <div
+        className="room-mobile-divider"
+        role="separator"
+        aria-label="调整实时对话与回答区域的高度"
+        aria-orientation="horizontal"
+        aria-valuemin={22}
+        aria-valuemax={55}
+        aria-valuenow={Math.round(mobileTranscriptSize)}
+        tabIndex={0}
+        title="上下拖动调整区域高度，双击恢复默认"
+        onDoubleClick={() => applyMobileSplit(34, true)}
+        onKeyDown={event => {
+          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown' && event.key !== 'Home' && event.key !== 'End') return;
+          event.preventDefault();
+          const next = event.key === 'Home' ? 22 : event.key === 'End' ? 55 : mobileTranscriptSizeRef.current + (event.key === 'ArrowUp' ? -4 : 4);
+          applyMobileSplit(next, true);
+        }}
+        onPointerDown={event => {
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          resizeMobileSplit(event.clientY);
+        }}
+        onPointerMove={event => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) resizeMobileSplit(event.clientY);
+        }}
+        onPointerUp={event => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+          applyMobileSplit(mobileTranscriptSizeRef.current, true);
+        }}
+        onPointerCancel={() => applyMobileSplit(mobileTranscriptSizeRef.current, true)}
+      ><span aria-hidden="true" /></div>
+      <section className="room-answer" aria-label="回答建议"><div className="room-strip answer-strip"><ShieldCheck size={14} /><span>{aiReady ? 'AI 生成回答，仅供参考，请仔细甄别' : '练习示例模式 · 配置模型后生成真实 AI 回答'}</span></div>
         <div className="room-answer-scroll" aria-live="polite">
           {complete && <div className="room-complete"><CheckCircle2 size={17} />面试已结束，记录已保存。<button onClick={() => onExport(session)}>导出记录</button></div>}
           {busy ? <article className="answer-sheet"><h2>{pendingQuestion}</h2><div className="answer-loading"><Loader2 size={23} className="spin" /><div><strong>正在整理回答…</strong><p>结合岗位、简历、知识库和最近对话</p></div></div></article> : selected ? <article className="answer-sheet"><h2>{selected.question}</h2><AnswerContent text={selected.answer} /><footer className="answer-sheet-footer"><span>{selected.source}</span><button className="text-button" onClick={() => copy(selected.answer)}><Copy size={14} />复制回答</button>{unsavedAnswer?.id === selected.id && <button className="save-retry" onClick={async () => { if (await onUpdate(session.id, { action: 'message', message: unsavedAnswer })) setUnsavedAnswer(null); }}>回答尚未保存 · 重试</button>}</footer></article> : <div className="room-empty answer-placeholder"><span className="room-ai-icon"><Bot size={38} /></span><h2>你的面试搭档，已就位</h2><p>选择左侧的问题，或点击下方“快答”。<br />简要回答和详细思路会出现在这里。</p><div className="room-context"><span><FileText size={14} />{resume?.name || '未关联简历'}</span><span><ClipboardList size={14} />{session.role}</span>{session.jobDescription?.trim() && <span><ClipboardList size={14} />已关联职位 JD</span>}<span><Bot size={14} />{model}</span></div></div>}
