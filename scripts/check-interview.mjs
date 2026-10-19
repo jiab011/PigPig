@@ -12,7 +12,7 @@ await build({
   stdin: {
     contents: `export { POST as answerPost } from './app/api/answer/route';
       export { POST as refinePost } from './app/api/transcript/refine/route';
-      export { defaultPreferences, preferencesSchema, matchesVoiceTrigger } from './lib/interview-preferences';
+      export { defaultPreferences, preferencesSchema, matchesVoiceTrigger, answerInstructions } from './lib/interview-preferences';
       export { TranscriptAccumulator, mergeTranscriptSegments } from './lib/transcript';
       export { default as Workspace, latestVoiceQuestion } from './app/interview-workspace';
       export { default as Settings } from './app/interview-settings';`,
@@ -33,7 +33,7 @@ await build({
 });
 
 const require = createRequire(import.meta.url);
-const { answerPost, refinePost, defaultPreferences, preferencesSchema, matchesVoiceTrigger, TranscriptAccumulator, mergeTranscriptSegments, Workspace, latestVoiceQuestion, Settings } = require(fileURLToPath(output));
+const { answerPost, refinePost, defaultPreferences, preferencesSchema, matchesVoiceTrigger, answerInstructions, TranscriptAccumulator, mergeTranscriptSegments, Workspace, latestVoiceQuestion, Settings } = require(fileURLToPath(output));
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 const resumeId = randomUUID();
@@ -81,7 +81,19 @@ try {
   assert.equal(upstream.options.redirect, 'manual');
   const system = upstream.body.messages[0].content;
   for (const text of ['Python', 'STAR 结构', '问题翻译', '答案翻译', 'English', '日本語', '跟随本次问题', '真实经历：完成检索项目', '面试官：如何优化查询？', '候选人：我做过数据库索引优化。']) assert.ok(system.includes(text), `missing prompt context: ${text}`);
+  assert.match(system, /第一部分必须是“## 简要回答”/);
+  assert.match(system, /详细回答也必须先给出完整、可直接口述的回答/);
+  assert.match(system, /在简要回答和详细回答之后输出“## 问题翻译”/, 'translation must not displace the spoken answer');
+  assert.match(system, /没有依据时不编造顺畅、卡顿、识别错误、被打断的次数或感受/, 'experience feedback must remain grounded');
+  const detailedOnly = answerInstructions({ ...defaultPreferences, brief: false, answerLength: '精简' }, 'English');
+  assert.match(detailedOnly, /第一部分必须是“## 详细回答”，不要额外给简要回答/);
+  assert.match(detailedOnly, /答案使用English/);
+  assert.match(detailedOnly, /约 150 字/);
   assert.deepEqual(upstream.body.messages.slice(1, 3), [{ role: 'user', content: '上一个问题' }, { role: 'assistant', content: '上一个回答' }]);
+
+  response = await request({ action: 'feedback', question: '我的回答：我负责检索项目。' });
+  assert.equal(response.status, 200);
+  assert.match(upstream.body.messages[0].content, /详细回答先给出完整改写示例，再用“### 改进建议”给出具体反馈和一条追问/);
 
   session.interviewMethod = 'phone';
   response = await request({ question: '最近的一条手机通话', transcripts: phoneQuestions });
@@ -139,6 +151,11 @@ try {
   globalThis.__interviewTestConfig.key = '';
   response = await request({});
   assert.match((await response.json()).source, /练习示例/);
+  response = await request({ question: '感谢您参加本场 AI 面试，请评价本次面试体验。' });
+  const practiceEvaluation = await response.json();
+  assert.match(practiceEvaluation.answer, /^## 简要回答\n感谢您安排这次面试/);
+  assert.ok(practiceEvaluation.answer.indexOf('## 简要回答') < practiceEvaluation.answer.indexOf('### 补充思路'));
+  assert.equal(practiceEvaluation.answer.includes('中间有两次'), false, 'practice feedback does not fabricate interview problems');
   assert.equal((await request({ images: [image] })).status, 503);
   response = await refine({ text: '没有模型时保留原文' });
   correction = await response.json();

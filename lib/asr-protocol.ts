@@ -9,7 +9,7 @@ export function taskEvent(value: unknown): Record<string, unknown> | null {
   const event = value as { header?: { event?: string; task_id?: string; error_code?: string; error_message?: string }; payload?: { output?: { sentence?: { text?: string; sentence_end?: boolean; begin_time?: number; end_time?: number } } } };
   if (event.header?.event === 'task-started') return { type: 'session.updated' };
   if (event.header?.event === 'task-finished') return { type: 'session.finished' };
-  if (event.header?.event === 'task-failed') return { type: 'interview_pig.relay_error', message: `语音识别任务失败（${event.header.error_code || '未知错误'}）：${event.header.error_message || '请检查模型和调用权限。'}` };
+  if (event.header?.event === 'task-failed') return { type: 'interview_pig.relay_error', code: event.header.error_code, message: `语音识别任务失败（${event.header.error_code || '未知错误'}）：${event.header.error_message || '请检查模型和调用权限。'}` };
   if (event.header?.event !== 'result-generated') return null;
   const sentence = event.payload?.output?.sentence;
   if (!sentence?.text) return null;

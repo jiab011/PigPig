@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { decodePcm, taskEvent, taskRequest } from '@/lib/asr-protocol';
 
 const relayMessage = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('ping') }),
   z.object({
     type: z.literal('init'),
     connection: realtimeAsrConnectionSchema.optional(),
@@ -62,8 +63,8 @@ export async function GET(request: Request) {
     let model = '';
     const taskId = crypto.randomUUID();
 
-    const sendError = (message: string) =>
-      send(server, { type: 'interview_pig.relay_error', message });
+    const sendError = (message: string, retryable = true) =>
+      send(server, { type: 'interview_pig.relay_error', message, retryable });
 
     const stop = (code = 1000, reason = 'Closed') => {
       if (closed) return;
@@ -125,7 +126,7 @@ export async function GET(request: Request) {
         } catch { sendError('语音服务返回了无法识别的数据。'); }
       });
       upstream.addEventListener('error', () => {
-        if (!closed) sendError('阿里云实时语音连接中断，请检查网络或重新开始共享。');
+        if (!closed) { sendError('阿里云实时语音连接中断，正在尝试重新连接。'); stop(1011, 'Upstream error'); }
       });
       upstream.addEventListener('close', () => {
         if (!closed) stop(1011, 'Upstream closed');
@@ -142,6 +143,11 @@ export async function GET(request: Request) {
         }
         const parsed = relayMessage.safeParse(JSON.parse(data));
         if (!parsed.success) throw new HttpError('实时音频消息格式不正确。');
+
+        if (parsed.data.type === 'ping') {
+          if (initialized && upstream?.readyState === 1) send(server, { type: 'interview_pig.pong' });
+          return;
+        }
 
         if (parsed.data.type === 'init') {
           if (initialized || initializing) {
@@ -166,12 +172,10 @@ export async function GET(request: Request) {
           else if (event.type === 'session.finish') { if (taskRequested) upstream.send(JSON.stringify(taskRequest(taskId, model, 'finish-task'))); else stop(); }
         } else upstream.send(JSON.stringify(parsed.data.event));
       } catch (error) {
-        sendError(
-          error instanceof HttpError
-            ? error.message
-            : '实时转写服务暂时不可用，请重新开始共享。',
-        );
-        if (!initialized && !initializing) close(server, 1011, 'Initialization failed');
+        const message = error instanceof HttpError ? error.message : '实时转写服务暂时不可用，正在尝试重新连接。';
+        const retryable = !(error instanceof HttpError) || /正在连接|服务连接失败（(?:429|5\d\d)）/.test(message);
+        sendError(message, retryable);
+        if (!initialized && !initializing) stop(1011, 'Initialization failed');
       }
     };
 

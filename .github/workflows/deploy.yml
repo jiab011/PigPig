@@ -25,6 +25,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: node scripts/check-interview.mjs
+      - run: node scripts/check-asr-recovery.mjs
+      - run: node scripts/check-audio-capture.mjs
       - run: npm run build
       - run: node scripts/configure-cloudflare.mjs
       - name: Apply database migrations

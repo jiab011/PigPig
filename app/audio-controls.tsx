@@ -2,16 +2,13 @@
 
 import type { AsrConnection, AsrMode, RealtimeAsrConnection } from '@/lib/asr';
 import { TranscriptAccumulator } from '@/lib/transcript';
+import { RealtimeAsrClient } from '@/lib/realtime-asr-client';
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Camera, CircleDot, Loader2, Mic, Monitor, Square } from 'lucide-react';
 import { toast } from 'sonner';
 
-type AudioState = 'idle' | 'connecting' | 'live' | 'finalizing';
+type AudioState = 'idle' | 'connecting' | 'reconnecting' | 'live' | 'finalizing';
 export type AudioControlsHandle = { start: (activation: Promise<boolean>) => Promise<boolean>; flush: () => boolean };
-
-function eventId() {
-  return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
-}
 
 function pcm16Base64(samples: Int16Array) {
   const bytes = new Uint8Array(samples.length * 2);
@@ -121,7 +118,6 @@ export default function AudioControls({
   const [level, setLevel] = useState(0);
   const generation = useRef(0);
   const levelTime = useRef(0);
-  const connectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useImperativeHandle(ref, () => ({
     start: activation => stateRef.current === 'idle' ? startAudio(activation) : Promise.resolve(false),
     flush: () => commitSentence(),
@@ -134,16 +130,12 @@ export default function AudioControls({
   const callback = useRef(onTranscript);
   const stateRef = useRef<AudioState>('idle');
   const captureRealtime = useRef(false);
-  const socket = useRef<WebSocket | null>(null);
+  const realtimeClient = useRef<RealtimeAsrClient | null>(null);
   const context = useRef<AudioContext | null>(null);
   const source = useRef<MediaStreamAudioSourceNode | null>(null);
   const processor = useRef<AudioWorkletNode | null>(null);
   const mute = useRef<GainNode | null>(null);
-  const finishTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const completedItems = useRef(new Set<string>());
-  const relayReady = useRef(false);
-  const sessionCreated = useRef(false);
-  const sessionUpdateSent = useRef(false);
   const pcmBuffer = useRef<number[]>([]);
   const sentence = useRef(new TranscriptAccumulator());
   const sentencePartial = useRef('');
@@ -175,6 +167,10 @@ export default function AudioControls({
   }
 
   function releaseAudioGraph() {
+    if (processor.current) {
+      processor.current.port.onmessage = null;
+      processor.current.port.close();
+    }
     try {
       source.current?.disconnect();
       processor.current?.disconnect();
@@ -188,14 +184,6 @@ export default function AudioControls({
     const audioContext = context.current;
     context.current = null;
     if (audioContext && audioContext.state !== 'closed') void audioContext.close();
-  }
-
-  function clearRealtimeSocket() {
-    if (finishTimer.current) clearTimeout(finishTimer.current);
-    finishTimer.current = null;
-    const current = socket.current;
-    socket.current = null;
-    if (current && (current.readyState === WebSocket.OPEN || current.readyState === WebSocket.CONNECTING)) current.close(1000, 'Finished');
   }
 
   function clearSentenceTimer() {
@@ -241,15 +229,11 @@ export default function AudioControls({
   }
 
   function resetRealtime() {
-    if (connectTimer.current) clearTimeout(connectTimer.current);
-    connectTimer.current = null;
     captureRealtime.current = false;
+    realtimeClient.current?.stop();
+    realtimeClient.current = null;
     releaseAudioGraph();
     releaseDisplayStream();
-    clearRealtimeSocket();
-    relayReady.current = false;
-    sessionCreated.current = false;
-    sessionUpdateSent.current = false;
     pcmBuffer.current = [];
     clearSentence();
     setState('idle');
@@ -286,6 +270,19 @@ export default function AudioControls({
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);
+
+  useEffect(() => {
+    const resume = () => {
+      if (!enabledRef.current || !captureRealtime.current || document.visibilityState === 'hidden') return;
+      realtimeClient.current?.resume();
+      const audioContext = context.current;
+      if (audioContext && audioContext.state !== 'closed' && audioContext.state !== 'running') void audioContext.resume().catch(() => {});
+    };
+    window.addEventListener('online', resume);
+    window.addEventListener('pageshow', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => { window.removeEventListener('online', resume); window.removeEventListener('pageshow', resume); document.removeEventListener('visibilitychange', resume); };
+  }, []);
 
   async function transcribe(blob: Blob, asr: Extract<AsrConnection, { mode: 'transcription' }> | null) {
     if (blob.size < 1200 || stopped.current) return;
@@ -332,29 +329,9 @@ export default function AudioControls({
     segment();
   }
 
-  function sendRealtimeEvent(event: Record<string, unknown>) {
-    if (socket.current?.readyState !== WebSocket.OPEN) return false;
-    socket.current.send(JSON.stringify({ type: 'event', event: { event_id: eventId(), ...event } }));
-    return true;
-  }
-
-  function sendSessionUpdate() {
-    if (!relayReady.current || !sessionCreated.current || sessionUpdateSent.current) return;
-    sessionUpdateSent.current = true;
-    sendRealtimeEvent({
-      type: 'session.update',
-      session: {
-        modalities: ['text'],
-        input_audio_format: 'pcm',
-        sample_rate: 16_000,
-        turn_detection: { type: 'server_vad', threshold: 0, silence_duration_ms: 400 },
-      },
-    });
-  }
-
   function sendPcm(samples: Int16Array) {
     if (!captureRealtime.current) return;
-    sendRealtimeEvent({ type: 'input_audio_buffer.append', audio: pcm16Base64(samples) });
+    realtimeClient.current?.sendAudio(pcm16Base64(samples));
   }
 
   function flushPcm() {
@@ -380,14 +357,14 @@ export default function AudioControls({
     } finally {
       URL.revokeObjectURL(moduleUrl);
     }
-    if (!captureRealtime.current) return;
+    if (!captureRealtime.current || context.current !== audioContext) return;
     const streamSource = audioContext.createMediaStreamSource(new MediaStream(displayStream.getAudioTracks()));
     const worklet = new AudioWorkletNode(audioContext, 'interview-pig-mono-pcm');
     const silentOutput = audioContext.createGain();
     silentOutput.gain.value = 0;
     const chunker = new PcmChunker(audioContext.sampleRate);
     worklet.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
-      if (!captureRealtime.current) return;
+      if (!captureRealtime.current || context.current !== audioContext) return;
       const samples = new Float32Array(event.data);
       if (performance.now() - levelTime.current > 150) {
         levelTime.current = performance.now();
@@ -410,59 +387,31 @@ export default function AudioControls({
     processor.current = worklet;
     mute.current = silentOutput;
     await audioContext.resume();
+    if (!captureRealtime.current || context.current !== audioContext) return;
+    stateRef.current = 'live';
     setState('live');
   }
 
   function finishRealtime() {
     if (stateRef.current === 'idle' || stateRef.current === 'finalizing') return;
+    generation.current += 1;
     flushPcm();
     captureRealtime.current = false;
     releaseAudioGraph();
     releaseDisplayStream();
+    stateRef.current = 'finalizing';
     setState('finalizing');
-    if (!sendRealtimeEvent({ type: 'session.finish' })) {
+    if (!realtimeClient.current) {
       commitSentence();
       resetRealtime();
       return;
     }
-    finishTimer.current = setTimeout(() => { commitSentence(); resetRealtime(); }, 6_500);
+    realtimeClient.current.finish();
   }
 
-  function handleRealtimeEvent(raw: unknown, displayStream: MediaStream) {
+  function handleRealtimeEvent(raw: unknown) {
     if (!raw || typeof raw !== 'object') return;
     const event = raw as Record<string, unknown>;
-    if (event.type === 'error' || event.type === 'conversation.item.input_audio_transcription.failed') {
-      const detail = event.error as { message?: string } | undefined;
-      commitSentence();
-      reportError(detail?.message || '语音模型拒绝了识别请求，请检查模型和接口配置。');
-      resetRealtime(); return;
-    }
-    if (event.type === 'interview_pig.relay_ready') {
-      relayReady.current = true;
-      sendSessionUpdate();
-      return;
-    }
-    if (event.type === 'interview_pig.relay_error') {
-      commitSentence();
-      reportError(typeof event.message === 'string' ? event.message : '实时转写连接失败。');
-      resetRealtime();
-      return;
-    }
-    if (event.type === 'session.created') {
-      sessionCreated.current = true;
-      sendSessionUpdate();
-      return;
-    }
-    if (event.type === 'session.updated') {
-      if (connectTimer.current) clearTimeout(connectTimer.current);
-      connectTimer.current = null;
-      if (context.current || !captureRealtime.current) return;
-      void beginPcmCapture(displayStream).catch((error) => {
-        toast.error(error instanceof Error ? error.message : '无法启动实时音频处理。');
-        resetRealtime();
-      });
-      return;
-    }
     if (event.type === 'conversation.item.input_audio_transcription.text') {
       const text = `${typeof event.text === 'string' ? event.text : ''}${typeof event.stash === 'string' ? event.stash : ''}`.trim();
       if (text) showPartialSentence(text);
@@ -473,50 +422,56 @@ export default function AudioControls({
       const item = typeof event.item_id === 'string' ? event.item_id : transcript;
       if (transcript && item && !completedItems.current.has(item)) {
         completedItems.current.add(item);
+        if (completedItems.current.size > 1000) completedItems.current.delete(completedItems.current.values().next().value!);
         queueSentence(transcript);
       }
       return;
     }
-    if (event.type === 'session.finished') { commitSentence(); resetRealtime(); }
   }
 
   function startRealtime(displayStream: MediaStream, asr: RealtimeAsrConnection | null) {
     captureRealtime.current = true;
     completedItems.current.clear();
     clearSentence();
-    relayReady.current = false;
-    sessionCreated.current = false;
-    sessionUpdateSent.current = false;
     pcmBuffer.current = [];
     const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const relay = new WebSocket(`${scheme}//${location.host}/api/asr/realtime`);
-    socket.current = relay;
-    connectTimer.current = setTimeout(() => {
-      reportError('实时语音连接超时，请检查服务地址、模型、Key 和网络。');
-      resetRealtime();
-    }, 20000);
-    relay.onopen = () => {
-      relay.send(JSON.stringify({ type: 'init', connection: asr || undefined }));
-    };
-    relay.onmessage = (message) => {
-      try {
-        handleRealtimeEvent(JSON.parse(String(message.data)), displayStream);
-      } catch {
+    const client = new RealtimeAsrClient({
+      url: `${scheme}//${location.host}/api/asr/realtime`, connection: asr,
+      active: () => mountedRef.current && enabledRef.current && captureRealtime.current && stream.current === displayStream && displayStream.getAudioTracks().some(track => track.readyState === 'live'),
+      onReady: () => {
+        if (realtimeClient.current !== client || !captureRealtime.current) return;
+        setError('');
+        if (sentence.current.pending) scheduleSentenceCommit();
+        if (context.current) { stateRef.current = 'live'; setState('live'); return; }
+        void beginPcmCapture(displayStream).catch(error => {
+          if (realtimeClient.current !== client) return;
+          reportError(error instanceof Error ? error.message : '无法启动实时音频处理。');
+          resetRealtime();
+        });
+      },
+      onReconnecting: () => {
+        if (realtimeClient.current !== client) return;
+        // The expired session cannot finalize its partial sentence. Preserve it
+        // without submitting half a question while the network is recovering.
+        clearSentenceTimer();
+        if (sentencePartial.current.trim()) sentence.current.add(sentencePartial.current);
+        sentencePartial.current = '';
+        setPreview(sentence.current.preview());
+        setBuffering(sentence.current.pending);
+        stateRef.current = 'reconnecting';
+        setState('reconnecting');
+      },
+      onEvent: event => { if (realtimeClient.current === client) handleRealtimeEvent(event); },
+      onError: message => {
+        if (realtimeClient.current !== client) return;
         commitSentence();
-        toast.error('实时转写返回了无法识别的数据。');
+        reportError(message);
         resetRealtime();
-      }
-    };
-    relay.onerror = () => {
-      if (stateRef.current !== 'idle') reportError('实时转写网络连接失败，请重新开始收音。');
-    };
-    relay.onclose = () => {
-      if (socket.current === relay && stateRef.current !== 'idle') {
-        if (stateRef.current !== 'finalizing') reportError('实时转写连接已关闭，请重新开始收音。');
-        commitSentence();
-        resetRealtime();
-      }
-    };
+      },
+      onFinished: () => { if (realtimeClient.current === client) { commitSentence(); resetRealtime(); } },
+    });
+    realtimeClient.current = client;
+    client.start();
   }
 
   async function startAudio(activation?: Promise<boolean>): Promise<boolean> {
@@ -554,6 +509,8 @@ export default function AudioControls({
         if (captureGeneration === generation.current) resetRealtime();
         return false;
       }
+      // Status persistence can resolve before React has flushed the enabled prop.
+      if (activation) enabledRef.current = true;
       if (!inputStream.getAudioTracks().length) {
         inputStream.getTracks().forEach((track) => track.stop());
         reportError(captureSource === 'microphone' ? '没有检测到可用麦克风。' : '没有共享音频。请选择有音频的标签页或整个屏幕，并勾选“共享音频”。');
@@ -563,6 +520,7 @@ export default function AudioControls({
       stream.current = inputStream;
       for (const track of inputStream.getTracks()) {
         track.addEventListener('ended', () => {
+          if (stream.current !== inputStream) return;
           if (resolvedMode === 'realtime') finishRealtime();
           else stopFileCapture();
         });
@@ -578,6 +536,7 @@ export default function AudioControls({
       }
       return true;
     } catch (error) {
+      if (captureGeneration !== generation.current || !mountedRef.current) return false;
       stopEverything();
       const cancelled = (error as DOMException).name === 'NotAllowedError';
       reportError(cancelled ? (captureSource === 'microphone' ? '麦克风未获授权，点击上方按钮可重试。' : '未开启系统音频共享，点击上方按钮可重试。') : captureSource === 'microphone' ? '无法启动麦克风，请检查设备及浏览器权限。' : '无法共享系统音频，请使用新版 Edge / Chrome，并选择共享音频。');
@@ -618,7 +577,9 @@ export default function AudioControls({
   const isMicrophone = captureSource === 'microphone';
   const isActive = state !== 'idle';
   const status =
-    state === 'connecting'
+    state === 'reconnecting'
+      ? '连接暂时中断 · 正在自动恢复收音'
+      : state === 'connecting'
       ? '正在连接实时转写'
       : state === 'live'
         ? isRealtime
@@ -644,7 +605,7 @@ export default function AudioControls({
           className={isActive ? 'active' : ''}
           title={captureLabel || (isMicrophone ? '使用麦克风测试实时转写' : isRealtime ? '共享系统音频并实时转写' : '共享系统音频')}
         >
-          {state === 'connecting' || processing ? <Loader2 size={15} className="spin" /> : isActive ? <Square size={14} /> : isMicrophone ? <Mic size={15} /> : <Monitor size={15} />}
+          {state === 'connecting' || state === 'reconnecting' || processing ? <Loader2 size={15} className="spin" /> : isActive ? <Square size={14} /> : isMicrophone ? <Mic size={15} /> : <Monitor size={15} />}
           {captureLabel ? `${isActive ? '停止' : ''}${captureLabel}` : state === 'finalizing' ? '正在收尾' : isActive ? isMicrophone ? '停止麦克风测试' : '停止共享音频' : isMicrophone ? '开始麦克风测试' : '浏览器音频'}
         </button>
         {showScreenshot && captureSource === 'display' && <button disabled={!enabled || !captureAllowed} onClick={screenshot} title="截取当前屏幕题目">
