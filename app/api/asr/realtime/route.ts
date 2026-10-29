@@ -132,7 +132,7 @@ export async function GET(request: Request) {
         if (!closed) stop(1011, 'Upstream closed');
       });
       initialized = true;
-      send(server, { type: 'interview_pig.relay_ready' });
+      send(server, { type: 'interview_pig.relay_ready', model: config.model });
       if (taskProtocol) send(server, { type: 'session.created' });
     };
 

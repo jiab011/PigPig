@@ -54,6 +54,7 @@ export default function ModelSettings({
     asr?.model || serverDefaults.asr?.model || 'qwen3-asr-flash-realtime',
   );
   const [asrTesting, setAsrTesting] = useState(false);
+  const [testedAsrModel, setTestedAsrModel] = useState('');
   const [asrTestTranscripts, setAsrTestTranscripts] = useState<string[]>([]);
 
   function value(): Connection | null {
@@ -130,14 +131,30 @@ export default function ModelSettings({
   }
 
   function switchAsrMode(next: AsrMode) {
+    if (next === asrMode) return;
     setAsrMode(next);
+    setTestedAsrModel('');
+    const saved = asr?.mode === next ? asr : serverAsrMode === next ? serverDefaults.asr : undefined;
+    setAsrKey(asr?.mode === next ? asr.apiKey : '');
     if (next === 'realtime') {
-      setAsrUrl(asr?.mode === 'realtime' ? asr.baseUrl : 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime');
-      setAsrModel(asr?.mode === 'realtime' ? asr.model : 'qwen3-asr-flash-realtime');
+      setAsrUrl(saved?.baseUrl || 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime');
+      setAsrModel(saved?.model || 'qwen3-asr-flash-realtime');
     } else {
-      setAsrUrl(asr?.mode === 'transcription' ? asr.baseUrl : 'https://api.openai.com/v1');
-      setAsrModel(asr?.mode === 'transcription' ? asr.model : 'whisper-1');
+      setAsrUrl(saved?.baseUrl || 'https://api.openai.com/v1');
+      setAsrModel(saved?.model || 'whisper-1');
     }
+  }
+
+  function clearAsrOverride() {
+    onAsrChange(null);
+    setAsrKey('');
+    setTestedAsrModel('');
+    const next = serverAsrMode || 'realtime';
+    setAsrMode(next);
+    setAsrUrl(serverDefaults.asr?.baseUrl || (next === 'realtime' ? 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime' : 'https://api.openai.com/v1'));
+    setAsrModel(serverDefaults.asr?.model || (next === 'realtime' ? 'qwen3-asr-flash-realtime' : 'whisper-1'));
+    setAsrTestTranscripts([]);
+    toast.success('已清除临时语音配置，恢复使用项目配置');
   }
 
   function asrValue(): AsrConnection | null {
@@ -163,6 +180,7 @@ export default function ModelSettings({
     try {
       const connection = asrValue();
       onAsrChange(connection);
+      setTestedAsrModel('');
       setAsrTestTranscripts([]);
       toast.success(asrMode === 'realtime' ? '阿里云实时转写已应用' : '文件转写服务已应用');
     } catch (error) {
@@ -172,11 +190,13 @@ export default function ModelSettings({
 
   async function testRealtimeAsr() {
     setAsrTesting(true);
+    setTestedAsrModel('');
     try {
       const connection = asrValue();
       if ((connection?.mode || serverAsrMode) !== 'realtime') {
         throw Error('文件转写模式会在首次共享音频时验证。');
       }
+      let verifiedModel = '';
       await new Promise<void>((resolve, reject) => {
         const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
         const socket = new WebSocket(`${scheme}//${location.host}/api/asr/realtime`);
@@ -206,8 +226,8 @@ export default function ModelSettings({
         });
         socket.addEventListener('message', (event) => {
           try {
-            const message = JSON.parse(String(event.data)) as { type?: string; message?: string };
-            if (message.type === 'interview_pig.relay_ready') { relayReady = true; configure(); }
+            const message = JSON.parse(String(event.data)) as { type?: string; message?: string; model?: string };
+            if (message.type === 'interview_pig.relay_ready') { verifiedModel = message.model || ''; relayReady = true; configure(); }
             if (message.type === 'session.created') { sessionReady = true; configure(); }
             if (message.type === 'session.updated') finish();
             if (message.type === 'error') finish(new Error('语音服务拒绝了初始化请求，请检查模型配置。'));
@@ -227,7 +247,8 @@ export default function ModelSettings({
       });
       onAsrChange(connection);
       setAsrTestTranscripts([]);
-      toast.success('阿里云实时 ASR 连接测试成功，已应用配置');
+      setTestedAsrModel(verifiedModel);
+      toast.success(verifiedModel ? `实时 ASR 连接成功，实际模型：${verifiedModel}` : '阿里云实时 ASR 连接测试成功，已应用配置');
     } catch (error) {
       toast.error((error as Error).message);
     } finally {
@@ -297,9 +318,11 @@ export default function ModelSettings({
           <div className="model-actions">
             <button type="button" className="secondary" onClick={applyAsr}>应用语音配置</button>
             {asrMode === 'realtime' && <button type="button" className="secondary" onClick={testRealtimeAsr} disabled={asrTesting || (!asrKey.trim() && serverAsrMode !== 'realtime') || !asrModel.trim()}>{asrTesting ? <Loader2 size={16} className="spin" /> : <Radio size={16} />}测试实时连接</button>}
-            {asr && <button type="button" className="text-button" onClick={() => { onAsrChange(null); setAsrKey(''); toast.success('语音密钥已清除'); }}><Unplug size={15} />清除语音密钥</button>}
-            {!asr && serverAsrMode && <span className="asr-server-note">服务器已配置{serverAsrMode === 'realtime' ? '实时' : '文件'}转写</span>}
+            {asr && <button type="button" className="text-button" onClick={clearAsrOverride}><Unplug size={15} />清除临时配置</button>}
+            {!asr && serverAsrMode && <span className="asr-server-note">当前使用项目{serverAsrMode === 'realtime' ? '实时' : '文件'}转写{serverDefaults.asr?.model ? ` · ${serverDefaults.asr.model}` : ''}</span>}
           </div>
+          {serverDefaults.asr?.model && <p className="model-hint">服务器当前模型：{serverDefaults.asr.model}。未填写临时 Key 时，测试和面试均使用此配置；修改项目模型请前往 Cloudflare 的变量和密钥，部署后刷新本页。</p>}
+          {testedAsrModel && <p className="asr-server-note" role="status">连接已验证 · 实际模型：{testedAsrModel}</p>}
           <small className="model-hint">{asrMode === 'realtime' ? '“测试实时连接”不会上传音频，只验证 WSS 地址、密钥、模型权限和转发链路。' : '文件转写模式会在首次共享音频时验证。'} 阿里云控制台若提供带工作空间 ID 的 WSS 地址，可直接粘贴；URL 中不要附加模型或密钥。</small>
           {asrMode === 'realtime' && <section className="asr-live-test" aria-labelledby="asr-live-test-title">
             <div className="asr-live-test-heading">
