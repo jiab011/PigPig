@@ -13,7 +13,7 @@ async function call(path, method = 'GET', body, extra = {}, retry = 0) {
   const text = await response.text(); if(response.status===503 && text.startsWith('Your worker restarted') && retry<3) return call(path,method,body,extra,retry+1); let data; try { data = JSON.parse(text); } catch { data = {error:text}; }
   return { status: response.status, data, cookie: response.headers.get('set-cookie') };
 }
-for (const [path, method] of [['/api/data','GET'],['/api/data','POST'],['/api/answer','POST'],['/api/transcript/refine','POST'],['/api/import','POST'],['/api/connection','POST'],['/api/transcribe','POST']]) {
+for (const [path, method] of [['/api/configuration','GET'],['/api/data','GET'],['/api/data','POST'],['/api/answer','POST'],['/api/transcript/refine','POST'],['/api/import','POST'],['/api/connection','POST'],['/api/transcribe','POST']]) {
   assert.equal((await call(path, method, method === 'POST' ? {} : undefined)).status, 401, `${path} rejects unauthenticated/spoofed requests`);
 }
 assert.equal((await call('/api/data','GET',undefined,{'oai-authenticated-user-id':'spoof','oai-authenticated-user-email':'spoof@example.com'})).status,401);
@@ -25,6 +25,7 @@ assert.match(result.cookie,/HttpOnly/);assert.match(result.cookie,/SameSite=Stri
 cookie=result.cookie.split(';')[0];
 assert.equal((await call('/api/auth')).data.username,'admin');
 result=await call('/api/data');assert.equal(result.status,200);assert.ok(!JSON.stringify(result.data).includes('apiKey'));
+const configuration=await call('/api/configuration');assert.equal(configuration.status,200);assert.equal(typeof configuration.data.defaults.ai.apiKey,'string','Signed-in settings may read the project key');
 assert.equal(result.data.data.sessions.length,0,'Use a fresh isolated database');
 if(process.env.TEST_PROJECT_CONFIG==='1') { assert.equal(result.data.aiReady,true); assert.equal(result.data.asrMode,'realtime'); }
 const doc={id:crypto.randomUUID(),name:'账号迁移测试',content:'改密后仍应保留',kind:'resume',tags:'',updatedAt:new Date().toISOString()};

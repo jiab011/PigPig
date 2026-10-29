@@ -14,7 +14,7 @@ const bundled = await build({
       ? 'export const useState=(...args)=>globalThis.__settingsHooks.useState(...args);'
       : args.path === 'sonner' ? 'export const toast={success:message=>globalThis.__settingsToasts.push(message),error:message=>globalThis.__settingsToasts.push(message)};'
         : args.path === '@/app/audio-controls' ? 'export default function AudioControls(){return null;}'
-          : 'export const Check=()=>null,ExternalLink=()=>null,KeyRound=()=>null,Loader2=()=>null,MessageCircle=()=>null,Radio=()=>null,Send=()=>null,Trash2=()=>null,Unplug=()=>null;' }));
+          : 'export const Check=()=>null,ExternalLink=()=>null,KeyRound=()=>null,Loader2=()=>null,MessageCircle=()=>null,Radio=()=>null,RefreshCw=()=>null,Send=()=>null,Trash2=()=>null,Unplug=()=>null;' }));
   } }],
 });
 const loaded = { exports: {} };
@@ -47,8 +47,9 @@ function nodes(node, predicate) {
 class Harness {
   slots = [];
   changes = [];
+  aiChanges = [];
   constructor(overrides = {}) {
-    this.props = { config: null, onChange() {}, asr: null, serverReady: true, serverAsrMode: 'realtime',
+    this.props = { config: null, onChange: value => { this.aiChanges.push(value); this.props.config = value; }, asr: null, serverReady: true, serverAsrMode: 'realtime',
       serverDefaults: { asr: { baseUrl: 'wss://test.example/api-ws/v1/inference', model } },
       onAsrChange: value => { this.changes.push(value); this.props.asr = value; }, ...overrides };
     this.render();
@@ -87,7 +88,7 @@ try {
   temporary.render();
   assert.equal(Socket.messages[0].connection.model, 'custom-model');
   assert.ok(textOf(temporary.tree).includes('连接已验证 · 实际模型：custom-model'));
-  temporary.click('清除临时配置');
+  temporary.click('恢复项目语音配置');
   assert.equal(temporary.input('语音模型').props.value, model, 'clearing an override restores the server model in the form');
   assert.equal(temporary.input('语音 API Key').props.value, '');
   assert.equal(temporary.changes.at(-1), null);
@@ -96,6 +97,44 @@ try {
   await form.click('测试实时连接');
   form.render();
   assert.ok(textOf(form.tree).includes('连接已验证 · 实际模型：qwen3-asr-flash-realtime'), 'an unchanged server configuration is reported honestly, not presented as 3.1');
+
+  const live = new Harness({ serverDefaults: {
+    ai: { baseUrl: 'https://ai.example/v1', model: 'ai-live', apiKey: 'test-ai-key' },
+    asr: { baseUrl: 'wss://speech.example/api-ws/v1/inference', model, apiKey: 'test-speech-key' },
+  } });
+  assert.equal(live.input('API Key').props.value, 'test-ai-key');
+  assert.equal(live.input('API Key').props.type, 'text', 'authorized project keys are displayed as plain text');
+  assert.equal(live.input('语音 API Key').props.value, 'test-speech-key');
+  assert.equal(live.input('语音 API Key').props.type, 'text');
+  const aiForm = nodes(live.tree, node => node.type === 'form' && node.props.className === 'form-stack')[0];
+  aiForm.props.onSubmit({ preventDefault() {} });
+  live.render();
+  assert.equal(live.aiChanges.at(-1), null, 'applying unchanged plaintext AI fields keeps following the project');
+  live.click('应用语音配置');
+  assert.equal(live.changes.at(-1), null, 'applying unchanged plaintext ASR fields keeps following the project');
+  live.props.serverDefaults = { ai: { baseUrl: 'https://new-ai.example/v1', model: 'updated-ai', apiKey: 'rotated-ai-key' }, asr: { baseUrl: 'wss://speech.example/api-ws/v1/inference', model: 'updated-asr', apiKey: 'rotated-speech-key' } };
+  live.render();
+  assert.equal(live.input('API Key').props.value, 'rotated-ai-key', 'server key rotations appear without remounting the form');
+  assert.equal(live.input('语音模型').props.value, 'updated-asr');
+  live.input('语音模型').props.onChange({ target: { value: 'unsaved-draft' } });
+  live.render();
+  live.props.serverDefaults.asr = { ...live.props.serverDefaults.asr, model: 'newest-server', apiKey: 'newest-key' };
+  live.render();
+  assert.equal(live.input('语音模型').props.value, 'unsaved-draft', 'polling must preserve an in-progress draft');
+  assert.ok(textOf(live.tree).includes('服务器当前模型：newest-server'), 'the server snapshot remains visible while editing');
+  live.click('恢复项目语音配置');
+  assert.equal(live.input('语音模型').props.value, 'newest-server');
+  assert.equal(live.input('语音 API Key').props.value, 'newest-key');
+  live.input('模型名称').props.onChange({ target: { value: 'temporary-ai' } });
+  live.render();
+  nodes(live.tree, node => node.type === 'form' && node.props.className === 'form-stack')[0].props.onSubmit({ preventDefault() {} });
+  live.render();
+  assert.equal(live.aiChanges.at(-1).model, 'temporary-ai', 'changing a field creates an explicit session override');
+  live.props.serverDefaults.ai = { ...live.props.serverDefaults.ai, model: 'newest-project-ai' };
+  live.render();
+  assert.equal(live.input('模型名称').props.value, 'temporary-ai');
+  live.click('恢复项目配置');
+  assert.equal(live.input('模型名称').props.value, 'newest-project-ai');
   console.log('PASS: project defaults survive mode switches, override clearing restores defaults, no-key tests use the server, custom keys stay with their provider, and the verified model is read from the actual relay handshake.');
 } finally {
   for (const [key, descriptor] of Object.entries(originals)) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key]; }

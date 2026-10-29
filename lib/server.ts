@@ -10,6 +10,7 @@ export async function readData(owner:string):Promise<AppData>{const result=await
 export async function readRecord(owner:string,kind:string,id:string){const row=await database().prepare('SELECT payload FROM records WHERE owner = ? AND kind = ? AND id = ? AND deleted = 0').bind(owner,kind,id).first<{payload:string}>();if(!row)throw new HttpError('记录不存在或已移至回收站。',404);return JSON.parse(row.payload) as Session|Document}
 export function configuration(){const e=env as unknown as Record<string,string|undefined>;return {key:e.AI_API_KEY||process.env.AI_API_KEY,base:e.AI_BASE_URL||process.env.AI_BASE_URL||'https://api.openai.com/v1',model:e.AI_MODEL||process.env.AI_MODEL||'gpt-4.1-mini'}}
 export function initialAdminConfiguration(){const e=env as unknown as Record<string,string|undefined>;return {username:e.ADMIN_USERNAME||process.env.ADMIN_USERNAME||'admin',password:e.ADMIN_PASSWORD||process.env.ADMIN_PASSWORD||'admin'}}
+export function transcriptionAsrConfiguration(){const e=env as unknown as Record<string,string|undefined>,ai=configuration();return {key:e.ASR_API_KEY||process.env.ASR_API_KEY||ai.key,base:e.ASR_BASE_URL||process.env.ASR_BASE_URL||ai.base,model:e.ASR_MODEL||process.env.ASR_MODEL||'whisper-1'}}
 export function realtimeAsrConfiguration(){
  const e=env as unknown as Record<string,string|undefined>;
  const get=(key:string)=>e[key]||process.env[key];

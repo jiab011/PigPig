@@ -32,3 +32,5 @@
 .connection-live-test-form textarea:focus{outline-color:#ddc655}
 .asr-live-test .audio-tools{background:#0d1628;border-color:#303c52}
 .asr-live-test-log .asr-live-test-empty{color:#9cacc4}
+.project-configuration-sync{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:18px;padding:11px 13px;border:1px solid var(--border);border-radius:8px;background:var(--muted);color:var(--muted-foreground);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.project-configuration-sync .text-button{min-height:32px;color:var(--primary);white-space:nowrap}
