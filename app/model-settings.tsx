@@ -11,7 +11,7 @@ import {
   type AsrMode,
 } from '@/lib/asr';
 import { connectionUrl, type Connection } from '@/lib/connection';
-import type { ServerDefaults, ServiceDefaults } from '@/lib/project-configuration';
+import type { ServerDefaults } from '@/lib/project-configuration';
 
 export type { ServerDefaults } from '@/lib/project-configuration';
 type AsrDraft = Connection & { mode: AsrMode };
@@ -32,10 +32,6 @@ type TestMessage = {
   role: 'assistant' | 'user';
 };
 
-function sameService(fields: Connection, project?: ServiceDefaults) {
-  return Boolean(project && project.apiKey !== undefined && fields.apiKey.trim() === project.apiKey && fields.model.trim() === project.model && fields.baseUrl.trim().replace(/\/$/, '') === project.baseUrl.trim().replace(/\/$/, ''));
-}
-
 export default function ModelSettings({
   config,
   onChange,
@@ -46,11 +42,11 @@ export default function ModelSettings({
   serverDefaults = {},
   configurationSync,
 }: Props) {
-  // Unedited fields follow the latest project snapshot. Drafts are separate so
-  // background synchronization cannot erase typing or the running test session.
+  // Unedited fields use the project snapshot fetched when settings opens.
+  // Project keys are never sent to the browser; only temporary keys live here.
   const [aiDraft, setAiDraft] = useState<Connection | null>(null);
   const aiSource = config || serverDefaults.ai;
-  const aiFields = aiDraft || { baseUrl: aiSource?.baseUrl || 'https://api.deepseek.com', apiKey: aiSource?.apiKey || '', model: aiSource?.model || 'deepseek-flash' };
+  const aiFields = aiDraft || { baseUrl: aiSource?.baseUrl || 'https://api.deepseek.com', apiKey: config?.apiKey || '', model: aiSource?.model || 'deepseek-flash' };
   const { baseUrl: url, apiKey: key, model } = aiFields;
   const setUrl = (baseUrl: string) => setAiDraft({ ...aiFields, baseUrl });
   const setKey = (apiKey: string) => setAiDraft({ ...aiFields, apiKey });
@@ -63,7 +59,7 @@ export default function ModelSettings({
   const [asrDraft, setAsrDraft] = useState<AsrDraft | null>(null);
   const asrMode = asrSelection || asr?.mode || serverAsrMode || 'realtime';
   const asrSource = asr?.mode === asrMode ? asr : serverAsrMode === asrMode ? serverDefaults.asr : undefined;
-  const asrFields = asrDraft || { mode: asrMode, baseUrl: asrSource?.baseUrl || (asrMode === 'realtime' ? 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime' : 'https://api.openai.com/v1'), apiKey: asrSource?.apiKey || '', model: asrSource?.model || (asrMode === 'realtime' ? 'qwen3-asr-flash-realtime' : 'whisper-1') };
+  const asrFields = asrDraft || { mode: asrMode, baseUrl: asrSource?.baseUrl || (asrMode === 'realtime' ? 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime' : 'https://api.openai.com/v1'), apiKey: asr?.mode === asrMode ? asr.apiKey : '', model: asrSource?.model || (asrMode === 'realtime' ? 'qwen3-asr-flash-realtime' : 'whisper-1') };
   const { baseUrl: asrUrl, apiKey: asrKey, model: asrModel } = asrFields;
   const setAsrUrl = (baseUrl: string) => setAsrDraft({ ...asrFields, baseUrl });
   const setAsrKey = (apiKey: string) => setAsrDraft({ ...asrFields, apiKey });
@@ -75,8 +71,7 @@ export default function ModelSettings({
   function value(): Connection | null {
     if (!key.trim() && serverReady) return null;
     if (!key.trim() || !model.trim()) throw Error('请填写 API Key 和模型名称');
-    const connection = { baseUrl: connectionUrl(url), apiKey: key.trim(), model: model.trim() };
-    return serverReady && sameService(connection, serverDefaults.ai) ? null : connection;
+    return { baseUrl: connectionUrl(url), apiKey: key.trim(), model: model.trim() };
   }
 
   function save(event: React.FormEvent) {
@@ -168,7 +163,6 @@ export default function ModelSettings({
   function asrValue(): AsrConnection | null {
     if (!asrKey.trim() && serverAsrMode === asrMode) return null;
     if (!asrKey.trim() || !asrModel.trim()) throw Error('请填写语音 API Key 和模型名称');
-    if (serverAsrMode === asrMode && sameService(asrFields, serverDefaults.asr)) return null;
     if (asrMode === 'realtime') {
       return {
         mode: 'realtime',
@@ -270,20 +264,20 @@ export default function ModelSettings({
 
   return (
     <section className="panel settings-panel">
-      {configurationSync && <div className="project-configuration-sync" role="status"><span>{configurationSync.error ? `同步失败：${configurationSync.error}` : configurationSync.syncing ? '正在同步后端配置…' : configurationSync.syncedAt ? `已同步 ${new Date(configurationSync.syncedAt).toLocaleTimeString('zh-CN')} · 每 5 秒自动更新` : '正在读取后端配置…'}</span><button type="button" className="text-button" disabled={configurationSync.syncing} onClick={() => void configurationSync.refresh()}><RefreshCw size={14} className={configurationSync.syncing ? 'spin' : ''} />立即同步</button></div>}
+      {configurationSync && <div className="project-configuration-sync" role="status"><span>{configurationSync.error ? `读取失败：${configurationSync.error}` : configurationSync.syncing ? '正在读取后端配置…' : configurationSync.syncedAt ? `已读取 ${new Date(configurationSync.syncedAt).toLocaleTimeString('zh-CN')} · 打开设置时更新` : '正在读取后端配置…'}</span><button type="button" className="text-button" disabled={configurationSync.syncing} onClick={() => void configurationSync.refresh()}><RefreshCw size={14} className={configurationSync.syncing ? 'spin' : ''} />刷新配置</button></div>}
       <div className="model-heading">
         <h2><KeyRound size={20} />DeepSeek / 自定义模型</h2>
         <span className="pill">{config ? '本次会话已配置' : serverReady ? '使用项目配置 · 无需填写 Key' : '待配置'}</span>
       </div>
-      <p>{serverReady ? '下方明文显示后端当前配置。修改并应用后仅覆盖本次会话，恢复项目配置后继续自动同步。' : '填写你的模型服务地址和密钥。使用 OpenAI 兼容的 Chat Completions 接口。'}</p>
-      {aiDraft && <p className="model-hint">有正在编辑的草稿，自动同步会保留这些内容。</p>}
+      <p>{serverReady ? '已读取后端的服务地址和模型名。密钥留空即可使用项目配置，无需重复填写。' : '填写你的模型服务地址和密钥。使用 OpenAI 兼容的 Chat Completions 接口。'}</p>
+      {aiDraft && <p className="model-hint">正在编辑本次会话的临时配置。</p>}
       <form className="form-stack" onSubmit={save}>
         <label>服务 URL<input type="url" required value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://api.deepseek.com" spellCheck={false} /></label>
         <div className="form-two">
-          <label>API Key<input type="text" required={!serverReady} value={key} onChange={(event) => setKey(event.target.value)} placeholder="项目 Key 会自动同步，也可填写临时 Key" autoComplete="off" spellCheck={false} /></label>
+          <label>API Key<input type="password" required={!serverReady} value={key} onChange={(event) => setKey(event.target.value)} placeholder={serverReady ? '已使用项目密钥，留空即可' : '粘贴你的 API Key'} autoComplete="off" spellCheck={false} /></label>
           <label>模型名称<input required value={model} onChange={(event) => setModel(event.target.value)} placeholder="deepseek-flash" spellCheck={false} /></label>
         </div>
-        <div className="dialog-note">项目配置在登录后明文显示，自动同步不会覆盖未应用的草稿。全局修改请在 Cloudflare 部署；网页中的修改只应用于本次会话。</div>
+        <div className="dialog-note">项目密钥仅保存在后端，不会回传浏览器。配置在打开设置页时读取；全局修改请在 Cloudflare 部署，网页中填写的临时 Key 仅用于本次会话。</div>
         <div className="model-actions">
           <button className="primary" type="submit"><Check size={16} />应用到本次会话</button>
           <button className="secondary" type="button" onClick={test} disabled={testing || (!key.trim() && !serverReady)}>{testing ? <Loader2 size={16} className="spin" /> : <KeyRound size={16} />}测试连接</button>
@@ -323,20 +317,20 @@ export default function ModelSettings({
           </button>
         </div>
         <div className="form-stack">
-          {asrDraft && <p className="model-hint">有正在编辑的语音草稿，自动同步会保留这些内容。</p>}
+          {asrDraft && <p className="model-hint">正在编辑本次会话的临时语音配置。</p>}
           <label>{asrMode === 'realtime' ? '实时服务 WSS URL' : '语音服务 HTTPS URL'}<input type="url" value={asrUrl} onChange={(event) => setAsrUrl(event.target.value)} placeholder={asrMode === 'realtime' ? 'wss://dashscope.aliyuncs.com/api-ws/v1/realtime' : 'https://api.example.com/v1'} autoComplete="off" spellCheck={false} /></label>
           <div className="form-two">
-            <label>语音 API Key<input type="text" value={asrKey} onChange={(event) => setAsrKey(event.target.value)} placeholder="项目语音 Key 会自动同步，也可填写临时 Key" autoComplete="off" spellCheck={false} /></label>
+            <label>语音 API Key<input type="password" value={asrKey} onChange={(event) => setAsrKey(event.target.value)} placeholder={serverAsrMode === asrMode ? '已使用项目语音密钥，留空即可' : '粘贴语音服务 API Key'} autoComplete="off" spellCheck={false} /></label>
             <label>语音模型<input value={asrModel} onChange={(event) => setAsrModel(event.target.value)} placeholder={asrMode === 'realtime' ? 'qwen3-asr-flash-realtime' : 'whisper-1'} spellCheck={false} /></label>
           </div>
-          <div className="dialog-note">语音 URL、模型和 Key 跟随后端配置自动更新。手动编辑后点击应用，只覆盖本次会话；恢复项目配置可重新跟随后端。</div>
+          <div className="dialog-note">语音 URL 和模型名在打开设置时读取，项目密钥保持留空。只有填写临时 Key 并应用后，才会覆盖本次会话的项目配置。</div>
           <div className="model-actions">
             <button type="button" className="secondary" onClick={applyAsr}>应用语音配置</button>
             {asrMode === 'realtime' && <button type="button" className="secondary" onClick={testRealtimeAsr} disabled={asrTesting || (!asrKey.trim() && serverAsrMode !== 'realtime') || !asrModel.trim()}>{asrTesting ? <Loader2 size={16} className="spin" /> : <Radio size={16} />}测试实时连接</button>}
             {(asr || asrDraft || asrSelection) && <button type="button" className="text-button" onClick={clearAsrOverride}><Unplug size={15} />恢复项目语音配置</button>}
             {!asr && serverAsrMode && <span className="asr-server-note">当前使用项目{serverAsrMode === 'realtime' ? '实时' : '文件'}转写{serverDefaults.asr?.model ? ` · ${serverDefaults.asr.model}` : ''}</span>}
           </div>
-          {serverDefaults.asr?.model && <p className="model-hint">服务器当前模型：{serverDefaults.asr.model}。{asr ? `本次面试使用临时模型：${asr.model}。` : '本次面试使用项目配置。'}在 Cloudflare 修改并部署后，本页会自动同步。</p>}
+          {serverDefaults.asr?.model && <p className="model-hint">服务器当前模型：{serverDefaults.asr.model}。{asr ? `本次面试使用临时模型：${asr.model}。` : '本次面试使用项目配置。'}在 Cloudflare 修改并部署后，重新打开设置或点击“刷新配置”即可查看。</p>}
           {testedAsrModel && <p className="asr-server-note" role="status">连接已验证 · 实际模型：{testedAsrModel}</p>}
           <small className="model-hint">{asrMode === 'realtime' ? '“测试实时连接”不会上传音频，只验证 WSS 地址、密钥、模型权限和转发链路。' : '文件转写模式会在首次共享音频时验证。'} 阿里云控制台若提供带工作空间 ID 的 WSS 地址，可直接粘贴；URL 中不要附加模型或密钥。</small>
           {asrMode === 'realtime' && <section className="asr-live-test" aria-labelledby="asr-live-test-title">

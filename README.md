@@ -87,9 +87,9 @@ ASR_REALTIME_BASE_URL=wss://dashscope.aliyuncs.com/api-ws/v1/realtime
 ASR_REALTIME_MODEL=qwen3-asr-flash-realtime
 ```
 
-支持 OpenAI 兼容 Chat Completions 与 Audio Transcriptions 接口，以及阿里云 `/realtime` 和 `/inference` 实时 ASR WebSocket 协议。截图需视觉模型；如使用不同语音服务，单独填写对应 ASR 前缀变量。根据个人使用偏好，登录后的模型设置页会明文显示后端当前 AI/ASR URL、模型和 Key；专用配置接口要求登录并禁止缓存。网页临时编辑的配置仅保存在页面内存，不写入数据库或 Git。
+支持 OpenAI 兼容 Chat Completions 与 Audio Transcriptions 接口，以及阿里云 `/realtime` 和 `/inference` 实时 ASR WebSocket 协议。截图需视觉模型；如使用不同语音服务，单独填写对应 ASR 前缀变量。登录后的模型设置页显示后端当前 AI/ASR URL 和模型名，项目密钥保持留空，不会通过配置接口回传浏览器。留空即可使用项目配置。网页临时编辑的配置仅保存在页面内存，不写入数据库或 Git。
 
-设置页打开时自动读取后端配置，前台每 5 秒刷新，切回页面和网络恢复时立即同步，也可点击“立即同步”。自动更新不会覆盖正在编辑的草稿或已应用的临时配置；点击“恢复项目配置”可跟随最新后端值。网页编辑只应用于本次会话，全局修改仍在 Cloudflare 配置并部署。若配置了 `ASR_REALTIME_API_KEY`，对应型号由 `ASR_REALTIME_MODEL` 决定；使用 WSS 的 `ASR_API_KEY` / `ASR_BASE_URL` 配置时，型号由 `ASR_MODEL` 决定。点击“测试实时连接”可查看连接实际使用的型号。现有语音连接需重新开启才能采用新的服务配置。
+每次打开设置页时读取一次后端配置，不定时轮询，也不在切回标签页或恢复网络时自动请求；需要时可手动点击“刷新配置”。读取配置不会覆盖正在编辑的草稿或已应用的临时配置。网页编辑只应用于本次会话，全局修改仍在 Cloudflare 配置并部署。若配置了 `ASR_REALTIME_API_KEY`，对应型号由 `ASR_REALTIME_MODEL` 决定；使用 WSS 的 `ASR_API_KEY` / `ASR_BASE_URL` 配置时，型号由 `ASR_MODEL` 决定。点击“测试实时连接”可查看连接实际使用的型号。现有语音连接需重新开启才能采用新的服务配置。
 
 电脑面试中，面试猪运行在电脑浏览器；点击“开始面试”会依次请求系统音频和麦克风权限。系统音频共享选择器中请选择“整个屏幕”或目标标签页，并勾选“共享音频”；随后允许麦克风访问。手机面试中，面试猪运行在手机浏览器，网页只请求手机麦克风权限，不显示也不启动系统音频；通过手机进行语音或视频面试时建议开启扬声器或免提。浏览器将音频转为 16 kHz PCM，约每 100 ms 发送一段；暂停、结束或离开工作台时释放音频。
 

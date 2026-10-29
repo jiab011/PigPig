@@ -1,6 +1,6 @@
 import type { AsrMode } from './asr';
 
-export type ServiceDefaults = { baseUrl: string; model: string; apiKey?: string };
+export type ServiceDefaults = { baseUrl: string; model: string };
 export type ServerDefaults = { ai?: ServiceDefaults; asr?: ServiceDefaults };
 export type ProjectConfiguration = {
   aiReady: boolean;
@@ -11,10 +11,10 @@ export type ProjectConfiguration = {
 
 type Service = { key?: string; base: string; model: string };
 
-// Only return the effective AI/ASR configuration. Account and deployment
-// credentials are unrelated to this settings page and are never included.
+// Settings only need URLs, model names and readiness. Keep all project keys on
+// the server even for authenticated requests.
 export function projectConfiguration(ai: Service, speech: Service, mode: AsrMode | null): ProjectConfiguration {
-  const fields = (service: Service): ServiceDefaults => ({ baseUrl: service.base, model: service.model, apiKey: service.key || '' });
+  const fields = (service: Service): ServiceDefaults => ({ baseUrl: service.base, model: service.model });
   return { aiReady: Boolean(ai.key), asrReady: mode !== null, asrMode: mode,
     defaults: { ai: fields(ai), ...(mode ? { asr: fields(speech) } : {}) } };
 }

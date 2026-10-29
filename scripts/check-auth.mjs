@@ -25,7 +25,7 @@ assert.match(result.cookie,/HttpOnly/);assert.match(result.cookie,/SameSite=Stri
 cookie=result.cookie.split(';')[0];
 assert.equal((await call('/api/auth')).data.username,'admin');
 result=await call('/api/data');assert.equal(result.status,200);assert.ok(!JSON.stringify(result.data).includes('apiKey'));
-const configuration=await call('/api/configuration');assert.equal(configuration.status,200);assert.equal(typeof configuration.data.defaults.ai.apiKey,'string','Signed-in settings may read the project key');
+const configuration=await call('/api/configuration');assert.equal(configuration.status,200);assert.ok(!JSON.stringify(configuration.data).includes('apiKey'),'Project keys stay on the server');
 assert.equal(result.data.data.sessions.length,0,'Use a fresh isolated database');
 if(process.env.TEST_PROJECT_CONFIG==='1') { assert.equal(result.data.aiReady,true); assert.equal(result.data.asrMode,'realtime'); }
 const doc={id:crypto.randomUUID(),name:'账号迁移测试',content:'改密后仍应保留',kind:'resume',tags:'',updatedAt:new Date().toISOString()};

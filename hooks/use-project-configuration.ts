@@ -15,7 +15,7 @@ export function useProjectConfiguration(active: boolean) {
     let alive = true;
     let pending: AbortController | null = null;
     const refresh = async () => {
-      if (!alive || pending || document.visibilityState === 'hidden') return;
+      if (!alive || pending) return;
       const controller = new AbortController();
       pending = controller;
       setSyncing(true);
@@ -29,7 +29,7 @@ export function useProjectConfiguration(active: boolean) {
         setSyncedAt(Date.now());
         setError('');
       } catch (cause) {
-        if (alive) setError(cause instanceof Error && cause.name !== 'AbortError' ? cause.message : '同步超时，稍后将自动重试');
+        if (alive) setError(cause instanceof Error && cause.name !== 'AbortError' ? cause.message : '读取超时，请点击刷新配置重试');
       } finally {
         clearTimeout(timeout);
         if (pending === controller) pending = null;
@@ -38,19 +38,10 @@ export function useProjectConfiguration(active: boolean) {
     };
     refreshRef.current = refresh;
     void refresh();
-    const interval = setInterval(() => void refresh(), 5000);
-    const visible = () => { if (document.visibilityState !== 'hidden') void refresh(); };
-    window.addEventListener('focus', visible);
-    window.addEventListener('online', visible);
-    document.addEventListener('visibilitychange', visible);
     return () => {
       alive = false;
       pending?.abort();
-      clearInterval(interval);
       refreshRef.current = async () => {};
-      window.removeEventListener('focus', visible);
-      window.removeEventListener('online', visible);
-      document.removeEventListener('visibilitychange', visible);
     };
   }, [active]);
 
