@@ -1,3 +1,17 @@
+export type AudioCapturePreview = {
+  state: 'idle' | 'connecting' | 'reconnecting' | 'live' | 'finalizing';
+  status: string;
+  text: string;
+};
+
+export type DesktopTranscription = {
+  active: boolean;
+  available: boolean;
+  pending: boolean;
+  system: AudioCapturePreview;
+  microphone: AudioCapturePreview;
+};
+
 export type DesktopOverlaySnapshot = {
   sessionId: string;
   latestQuestion: string;
@@ -6,6 +20,7 @@ export type DesktopOverlaySnapshot = {
   notice: string;
   fontSize: '小号' | '标准' | '大号';
   answer: { id: string; question: string; text: string } | null;
+  transcription?: DesktopTranscription;
 };
 
 export type DesktopOverlayState = DesktopOverlaySnapshot & { protectedFromCapture: boolean };
@@ -22,6 +37,7 @@ declare global {
     pigOverlay?: {
       onState: (listener: (state: DesktopOverlayState) => void) => () => void;
       quickAnswer: (sessionId: string) => void;
+      setTranscription?: (sessionId: string, enabled: boolean) => void;
       close: () => void;
       resize?: (width: number, height: number) => void;
       setProtection: (enabled: boolean) => void;

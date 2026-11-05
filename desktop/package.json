@@ -1,7 +1,7 @@
 {
   "name": "interview-pig-desktop",
   "productName": "Interview Pig",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "面试猪 Windows 客户端",
   "main": "main.mjs",

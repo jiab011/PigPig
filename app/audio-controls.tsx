@@ -1,14 +1,15 @@
 "use client";
 
 import type { AsrConnection, AsrMode, RealtimeAsrConnection } from '@/lib/asr';
+import type { AudioCapturePreview } from '@/lib/desktop-overlay';
 import { TranscriptAccumulator } from '@/lib/transcript';
 import { RealtimeAsrClient } from '@/lib/realtime-asr-client';
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Camera, CircleDot, Loader2, Mic, Monitor, Square } from 'lucide-react';
 import { toast } from 'sonner';
 
-type AudioState = 'idle' | 'connecting' | 'reconnecting' | 'live' | 'finalizing';
-export type AudioControlsHandle = { start: (activation: Promise<boolean>) => Promise<boolean>; flush: () => boolean };
+type AudioState = AudioCapturePreview['state'];
+export type AudioControlsHandle = { start: (activation: Promise<boolean>) => Promise<boolean>; stop: () => void; flush: () => boolean };
 
 function pcm16Base64(samples: Int16Array) {
   const bytes = new Uint8Array(samples.length * 2);
@@ -87,6 +88,7 @@ type Props = {
   enabled: boolean;
   mode?: AsrMode | null;
   onImage: (image: string) => void;
+  onCapturePreview?: (capture: AudioCapturePreview) => void;
   onTranscript: (text: string) => void;
   ready: boolean;
   sentencePauseMs?: number;
@@ -99,6 +101,7 @@ export default function AudioControls({
   ready,
   mode,
   onTranscript,
+  onCapturePreview,
   onImage,
   sessionId,
   enabled,
@@ -120,6 +123,7 @@ export default function AudioControls({
   const levelTime = useRef(0);
   useImperativeHandle(ref, () => ({
     start: activation => stateRef.current === 'idle' ? startAudio(activation) : Promise.resolve(false),
+    stop: stopAudio,
     flush: () => commitSentence(),
   }));
   const stream = useRef<MediaStream | null>(null);
@@ -247,6 +251,7 @@ export default function AudioControls({
     if (recorder.current?.state === 'recording') recorder.current.stop();
     recorder.current = null;
     releaseDisplayStream();
+    stateRef.current = 'idle';
     setState('idle');
     setProcessing(false);
   }
@@ -284,8 +289,8 @@ export default function AudioControls({
     return () => { window.removeEventListener('online', resume); window.removeEventListener('pageshow', resume); document.removeEventListener('visibilitychange', resume); };
   }, []);
 
-  async function transcribe(blob: Blob, asr: Extract<AsrConnection, { mode: 'transcription' }> | null) {
-    if (blob.size < 1200 || stopped.current) return;
+  async function transcribe(blob: Blob, asr: Extract<AsrConnection, { mode: 'transcription' }> | null, captureGeneration: number) {
+    if (blob.size < 1200 || stopped.current || captureGeneration !== generation.current) return;
     setProcessing(true);
     try {
       const form = new FormData();
@@ -294,16 +299,18 @@ export default function AudioControls({
       const response = await fetch('/api/transcribe', { method: 'POST', body: form });
       const result = (await response.json()) as { text?: string; error?: string };
       if (!response.ok) throw Error(result.error);
-      if (result.text && !stopped.current) queueSentence(result.text, false);
+      if (result.text && !stopped.current && captureGeneration === generation.current) queueSentence(result.text, false);
     } catch (error) {
+      if (captureGeneration !== generation.current) return;
       toast.error(error instanceof Error ? error.message : '共享音频识别失败');
       stopFileCapture();
     } finally {
-      setProcessing(false);
+      if (captureGeneration === generation.current) setProcessing(false);
     }
   }
 
   function startFileCapture(displayStream: MediaStream, asr: Extract<AsrConnection, { mode: 'transcription' }> | null) {
+    const captureGeneration = generation.current;
     const audio = new MediaStream(displayStream.getAudioTracks());
     const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((value) => MediaRecorder.isTypeSupported(value));
     const segment = () => {
@@ -316,8 +323,8 @@ export default function AudioControls({
       };
       next.onstop = () => {
         const blob = new Blob(chunks, { type: next.mimeType });
-        if (!stopped.current) {
-          pendingFiles.current = pendingFiles.current.then(() => transcribe(blob, asr));
+        if (!stopped.current && captureGeneration === generation.current) {
+          pendingFiles.current = pendingFiles.current.then(() => transcribe(blob, asr, captureGeneration));
           segment();
         }
       };
@@ -474,10 +481,19 @@ export default function AudioControls({
     client.start();
   }
 
+  function stopAudio() {
+    if (stateRef.current === 'idle') return;
+    if (resolvedMode === 'realtime') finishRealtime();
+    else {
+      generation.current += 1;
+      commitSentence();
+      stopFileCapture();
+    }
+  }
+
   async function startAudio(activation?: Promise<boolean>): Promise<boolean> {
     if (stateRef.current !== 'idle') {
-      if (resolvedMode === 'realtime') finishRealtime();
-      else { commitSentence(); stopFileCapture(); }
+      stopAudio();
       return false;
     }
     if (!ready || !resolvedMode) {
@@ -595,6 +611,9 @@ export default function AudioControls({
               ? '服务已配置 · 尚未收音'
               : '音频转写已就绪'
             : '尚未配置语音转写';
+
+  const previewStatus = error || (preview ? buffering ? '等待成句' : '识别中' : status);
+  useEffect(() => { onCapturePreview?.({ state, text: preview, status: previewStatus }); }, [onCapturePreview, state, preview, previewStatus]);
 
   return (
     <div className={`audio-tools ${compact ? 'audio-tools-compact' : ''}`}>

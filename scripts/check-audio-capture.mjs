@@ -57,11 +57,12 @@ class HooksHarness {
   slots = [];
   ref = { current: null };
   transcripts = [];
+  previews = [];
   disposed = false;
   constructor() {
     this.props = { ref: this.ref, enabled: true, ready: true, mode: 'realtime', connection: null, captureAllowed: true,
       captureSource: 'microphone', sessionId: crypto.randomUUID(), showScreenshot: false, sentencePauseMs: 1400,
-      onImage() {}, onTranscript: text => this.transcripts.push(text) };
+      onImage() {}, onTranscript: text => this.transcripts.push(text), onCapturePreview: preview => this.previews.push(preview) };
     this.render();
   }
   useRef(value) { const index = this.cursor++; return this.slots[index] ||= { current: value }; }
@@ -190,6 +191,9 @@ try {
   const contextCount = FakeContext.all.length;
   assert.equal(audioContext.sourceCalls, 1);
   latestSocket().message({ type: 'conversation.item.input_audio_transcription.text', text: '请介绍你', stash: '' });
+  stable.render();
+  assert.deepEqual(stable.previews.at(-1), { state: 'live', text: '请介绍你', status: '识别中' });
+  assert.deepEqual(stable.transcripts, [], 'the live preview precedes committed transcripts');
   for (let outage = 0; outage < 2; outage++) {
     tick(15 * 60_000);
     const old = latestSocket();
@@ -216,9 +220,13 @@ try {
       assert.deepEqual(stable.transcripts, ['请介绍你最有挑战的项目。'], 'partial text before renewal must be joined to the resumed question');
     }
   }
-  stable.stop();
+  stable.ref.current.stop();
+  stable.render();
+  assert.equal(stable.previews.at(-1).state, 'finalizing');
   latestSocket().message({ type: 'session.finished' });
   await settle(stable);
+  assert.equal(stable.previews.at(-1).state, 'idle');
+  assert.equal(stable.previews.at(-1).text, '');
   assert.equal(stream.getAudioTracks()[0].stopCalls, 1);
   assert.equal(audioContext.closeCalls, 1);
   const socketCountAfterStop = FakeSocket.all.length;

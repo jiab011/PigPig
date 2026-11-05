@@ -17,6 +17,9 @@ if (process.isMainFrame) {
         return unsubscribe;
       },
       quickAnswer: sessionId => ipcRenderer.send('pig:overlay:answer', sessionId),
+      setTranscription: (sessionId, enabled) => {
+        if (navigator.userActivation.isActive) ipcRenderer.send('pig:overlay:transcription', sessionId, enabled);
+      },
       close: () => ipcRenderer.send('pig:overlay:close'),
       resize: (width, height) => ipcRenderer.send('pig:overlay:resize', width, height),
       setProtection: enabled => ipcRenderer.send('pig:overlay:protect', enabled),

@@ -15,7 +15,7 @@ html:has(.desktop-overlay), body:has(.desktop-overlay) { background: transparent
 }
 .desktop-overlay[data-font-size="小号"] { --answer-font-size: 14px; }
 .desktop-overlay[data-font-size="大号"] { --answer-font-size: 21px; }
-.desktop-overlay-header, .desktop-overlay-actions {
+.desktop-overlay-topline, .desktop-overlay-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -27,12 +27,14 @@ html:has(.desktop-overlay), body:has(.desktop-overlay) { background: transparent
   -webkit-app-region: drag;
   app-region: drag;
 }
-.desktop-overlay-header span, .desktop-overlay-actions button, .desktop-overlay-status {
+.desktop-overlay-title, .desktop-overlay-actions button, .desktop-overlay-status {
   display: inline-flex;
   align-items: center;
   gap: 7px;
 }
-.desktop-overlay-header span { font-size: 13px; color: #b6c5da; }
+.desktop-overlay-title { min-width: 0; font-size: 13px; color: #e9eff9; white-space: nowrap; }
+.desktop-overlay-title svg { flex: none; }
+.desktop-overlay-title span { overflow: hidden; text-overflow: ellipsis; }
 .desktop-overlay-header-actions { display: flex; align-items: center; gap: 4px; }
 .desktop-overlay-header-actions, .desktop-overlay-header button {
   -webkit-app-region: no-drag;
@@ -44,6 +46,34 @@ html:has(.desktop-overlay), body:has(.desktop-overlay) { background: transparent
   cursor: pointer;
 }
 .desktop-overlay-header button:hover, .desktop-overlay-appearance > summary:hover { background: #25344d; }
+.desktop-overlay-header .desktop-overlay-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px;
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.desktop-overlay-switch-track { position: relative; width: 25px; height: 14px; border: 1px solid currentColor; border-radius: 8px; }
+.desktop-overlay-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 8px;
+  height: 8px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.desktop-overlay-switch[aria-checked="true"] .desktop-overlay-switch-track::after { transform: translateX(11px); background: currentColor; }
+.desktop-overlay-switch:disabled { opacity: .55; cursor: default; }
+.desktop-overlay-live { padding: 0 12px 6px; opacity: var(--overlay-text-opacity); }
+.desktop-overlay-capture-line { display: flex; gap: 6px; font-size: 12px; line-height: 1.6; white-space: nowrap; }
+.desktop-overlay-capture-line span:first-child { flex: 0 0 3em; }
+.desktop-overlay-capture-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.desktop-overlay-capture-line:has(.desktop-overlay-capture-text) .desktop-overlay-capture-status { flex: none; max-width: 8em; }
+.desktop-overlay-capture-text { flex: 1; min-width: 0; overflow: hidden; }
 .desktop-overlay-appearance { position: relative; }
 .desktop-overlay-appearance > summary { display: grid; place-items: center; list-style: none; }
 .desktop-overlay-appearance-panel {
@@ -83,18 +113,14 @@ html:has(.desktop-overlay), body:has(.desktop-overlay) { background: transparent
 .desktop-overlay-empty, .desktop-overlay-status { color: #b6c5da; font-size: 13px; margin: 4px 0 12px; }
 .desktop-overlay-status svg { flex: none; }
 .desktop-overlay-actions { position: relative; border-top: 1px solid var(--overlay-border); padding-right: 38px; }
-.desktop-overlay-actions button { min-height: 35px; padding: 6px 10px; border-radius: 7px; font-size: 13px; }
-.desktop-overlay-actions .primary { color: #ffe17a; border-color: #ffe17a; background: transparent; }
-.desktop-overlay-actions .primary:hover:not(:disabled) { background: #25344d; }
-.desktop-overlay-actions button[aria-pressed="true"] { color: #94e8c3; background: #153b33; }
+.desktop-overlay-actions button { min-height: 35px; padding: 6px 10px; border: 1px solid #fff; border-radius: 7px; font-size: 13px; color: #fff; background: transparent; }
+.desktop-overlay-actions button:disabled { opacity: .55; }
 .desktop-overlay-actions .desktop-overlay-resize {
   position: absolute;
   bottom: 4px;
   right: 3px;
   min-height: 24px;
   padding: 5px;
-  color: #c3cfe1;
   cursor: nwse-resize;
   touch-action: none;
 }
-.desktop-overlay-actions .desktop-overlay-resize:hover { background: #25344d; }

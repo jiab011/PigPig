@@ -70,7 +70,21 @@ function readSnapshot(value) {
     notice: value.notice.slice(0, 500),
     fontSize: value.fontSize,
     answer: answer && { id: answer.id.slice(0, 128), question: answer.question.slice(0, 12000), text: answer.text.slice(0, 100000) },
+    transcription: readTranscription(value.transcription),
   };
+}
+
+function readTranscription(value) {
+  if (!value || typeof value.active !== 'boolean' || typeof value.available !== 'boolean' || typeof value.pending !== 'boolean') return undefined;
+  function readSource(source) {
+    if (!source || !['idle', 'connecting', 'reconnecting', 'live', 'finalizing'].includes(source.state)
+      || typeof source.status !== 'string' || typeof source.text !== 'string') return null;
+    return { state: source.state, status: source.status.slice(0, 300), text: source.text.slice(-800) };
+  }
+  const system = readSource(value.system);
+  const microphone = readSource(value.microphone);
+  if (!system || !microphone) return undefined;
+  return { active: value.active, available: value.available, pending: value.pending, system, microphone };
 }
 
 function publishOverlay() {
@@ -157,6 +171,17 @@ function registerBridge() {
     if (isSender(event, 'overlay') && snapshot?.sessionId === id && !snapshot.busy) {
       workbench.webContents.send('pig:room:answer', id);
     }
+  });
+  ipcMain.on('pig:overlay:transcription', (event, id, enabled) => {
+    if (!isSender(event, 'overlay') || typeof enabled !== 'boolean' || snapshot?.sessionId !== id) return;
+    const capture = snapshot.transcription;
+    if (!capture || capture.pending || capture.active === enabled || (enabled && !capture.available)) return;
+    if (enabled && workbench.isMinimized()) workbench.restore();
+    const detail = JSON.stringify({ sessionId: id, enabled });
+    // The overlay's click needs to activate getDisplayMedia in the workbench.
+    // The normal native source and microphone permission prompts still apply.
+    void workbench.webContents.executeJavaScript('window.dispatchEvent(new CustomEvent("pig:room:transcription", { detail: ' + detail + ' }))', enabled)
+      .catch(() => notifyWorkbench('无法切换实时转写，请在工作台重试。'));
   });
   ipcMain.on('pig:overlay:close', event => {
     if (isSender(event, 'overlay')) closeOverlay();

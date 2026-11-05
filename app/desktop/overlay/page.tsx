@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { Grip, Loader2, Pin, Shield, SlidersHorizontal, X, Zap } from 'lucide-react';
 import { AnswerContent } from '@/components/answer-content';
-import { splitDesktopAnswer, type DesktopOverlayState } from '@/lib/desktop-overlay';
+import { splitDesktopAnswer, type AudioCapturePreview, type DesktopOverlayState } from '@/lib/desktop-overlay';
 import './overlay.css';
 
 const appearanceKey = 'pig-overlay-appearance';
@@ -23,6 +23,19 @@ function readAppearance(): Appearance {
   return defaults;
 }
 
+function CaptureLine({ label, source }: { label: string; source: AudioCapturePreview }) {
+  const preview = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (preview.current) preview.current.scrollLeft = preview.current.scrollWidth;
+  }, [source.text]);
+
+  return <div className="desktop-overlay-capture-line" title={source.text ? source.status + ' · ' + source.text : source.status}>
+    <span>{label}</span>
+    <span className="desktop-overlay-capture-status">{source.status}</span>
+    {source.text && <span className="desktop-overlay-capture-text" ref={preview}>{source.text}</span>}
+  </div>;
+}
+
 export default function DesktopOverlay() {
   const [state, setState] = useState<DesktopOverlayState | null>(null);
   const [appearance, setAppearance] = useState(defaults);
@@ -33,6 +46,8 @@ export default function DesktopOverlay() {
     return () => cancelAnimationFrame(frame);
   }, []);
   const parts = state?.answer && splitDesktopAnswer(state.answer.text);
+  const transcription = state?.transcription;
+  const canSwitchTranscription = state && !!window.pigOverlay?.setTranscription;
   const canResize = state && !!window.pigOverlay?.resize;
   const style = { '--overlay-background-opacity': appearance.background / 100, '--overlay-text-opacity': appearance.text / 100 } as CSSProperties;
 
@@ -54,24 +69,36 @@ export default function DesktopOverlay() {
 
   return <main className="desktop-overlay" data-font-size={state?.fontSize} style={style}>
     <header className="desktop-overlay-header">
-      <span><Pin size={15} /> 面试猪 · 悬浮窗</span>
-      <div className="desktop-overlay-header-actions">
-        {state && <details className="desktop-overlay-appearance" onKeyDown={event => {
-          if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); }
-        }}>
-          <summary aria-label="调节透明度" title="调节透明度"><SlidersHorizontal size={17} /></summary>
-          <div className="desktop-overlay-appearance-panel">
-            <label>背景不透明度 <output>{appearance.background}%</output>
-              <input type="range" min="0" max="100" value={appearance.background} aria-label="背景不透明度" onChange={event => updateAppearance({ ...appearance, background: Number(event.target.value) })} />
-            </label>
-            <label>文字不透明度 <output>{appearance.text}%</output>
-              <input type="range" min="25" max="100" value={appearance.text} aria-label="文字不透明度" onChange={event => updateAppearance({ ...appearance, text: Number(event.target.value) })} />
-            </label>
-            <button type="button" onClick={() => updateAppearance(defaults)}>恢复默认</button>
-          </div>
-        </details>}
-        <button type="button" aria-label="关闭悬浮窗" onClick={() => window.pigOverlay?.close()}><X size={17} /></button>
+      <div className="desktop-overlay-topline">
+        <div className="desktop-overlay-title"><Pin size={15} /><span>面试猪 · 悬浮窗</span></div>
+        <div className="desktop-overlay-header-actions">
+          {state && transcription && canSwitchTranscription && <button type="button" className="desktop-overlay-switch" role="switch"
+            aria-checked={transcription.active} aria-label="实时转写" disabled={transcription.pending || (!transcription.available && !transcription.active)}
+            title={transcription.available ? '开启或停止两路音频转写' : '请先在工作台配置语音服务'}
+            onClick={() => window.pigOverlay?.setTranscription?.(state.sessionId, !transcription.active)}>
+            <span>实时转写</span><span className="desktop-overlay-switch-track" aria-hidden="true" />
+          </button>}
+          {state && <details className="desktop-overlay-appearance" onKeyDown={event => {
+            if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); }
+          }}>
+            <summary aria-label="调节透明度" title="调节透明度"><SlidersHorizontal size={17} /></summary>
+            <div className="desktop-overlay-appearance-panel">
+              <label>背景不透明度 <output>{appearance.background}%</output>
+                <input type="range" min="0" max="100" value={appearance.background} aria-label="背景不透明度" onChange={event => updateAppearance({ ...appearance, background: Number(event.target.value) })} />
+              </label>
+              <label>文字不透明度 <output>{appearance.text}%</output>
+                <input type="range" min="25" max="100" value={appearance.text} aria-label="文字不透明度" onChange={event => updateAppearance({ ...appearance, text: Number(event.target.value) })} />
+              </label>
+              <button type="button" onClick={() => updateAppearance(defaults)}>恢复默认</button>
+            </div>
+          </details>}
+          <button type="button" aria-label="关闭悬浮窗" onClick={() => window.pigOverlay?.close()}><X size={17} /></button>
+        </div>
       </div>
+      {transcription && <section className="desktop-overlay-live" aria-label="实时转写预览">
+        <CaptureLine label="面试官" source={transcription.system} />
+        <CaptureLine label="我" source={transcription.microphone} />
+      </section>}
     </header>
     <div className="desktop-overlay-body">
       {state ? <>
@@ -94,7 +121,7 @@ export default function DesktopOverlay() {
       <button type="button" aria-pressed={state.protectedFromCapture} title="由 Windows 请求捕获保护，效果取决于共享或录屏方式" onClick={() => window.pigOverlay?.setProtection(!state.protectedFromCapture)}>
         <Shield size={15} />{state.protectedFromCapture ? '捕获保护已开启' : '开启捕获保护'}
       </button>
-      <button type="button" className="primary" disabled={state.busy} onClick={() => window.pigOverlay?.quickAnswer(state.sessionId)}><Zap size={16} />快答</button>
+      <button type="button" disabled={state.busy} onClick={() => window.pigOverlay?.quickAnswer(state.sessionId)}><Zap size={16} />快答</button>
       {canResize && <button className="desktop-overlay-resize" type="button" aria-label="调整悬浮窗大小" title="拖动或按方向键调整窗口大小"
         onPointerDown={beginResize} onPointerMove={resize} onLostPointerCapture={() => { resizeStart.current = null; }}
         onKeyDown={event => {

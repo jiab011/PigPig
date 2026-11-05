@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties }
 import { ArrowLeft, Bot, Camera, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Copy, Download, FileText, Loader2, Mic, Pause, PiggyBank, Pin, Play, Send, ShieldCheck, Smartphone, Sparkles, Square, Upload, UserRound, X, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { AnswerContent } from '@/components/answer-content';
-import type { DesktopOverlaySnapshot } from '@/lib/desktop-overlay';
+import type { AudioCapturePreview, DesktopOverlaySnapshot } from '@/lib/desktop-overlay';
 import AudioControls, { type AudioControlsHandle } from './audio-controls';
 import InterviewSettings from './interview-settings';
 import { matchesVoiceTrigger, type InterviewPreferences } from '@/lib/interview-preferences';
@@ -47,6 +47,7 @@ export function latestVoiceQuestion(transcripts: Transcript[], method: Interview
 const subscribeDesktopBridge = () => () => {};
 const getDesktopBridge = () => window.pigDesktop;
 const getServerDesktopBridge = () => undefined;
+const idleCapture: AudioCapturePreview = { state: 'idle', status: '尚未收音', text: '' };
 
 export default function InterviewWorkspace(props: Props) {
   const { visible, session, documents, connection, asrConnection, asrMode, aiReady, preferences, onPreferences, onUpdate, onStatus, onExit, onModelSettings, onExport } = props;
@@ -61,6 +62,8 @@ export default function InterviewWorkspace(props: Props) {
   const [unsavedAnswer, setUnsavedAnswer] = useState<Message | null>(null);
   const [capturing, setCapturing] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
+  const [desktopSystem, setDesktopSystem] = useState(idleCapture);
+  const [desktopMic, setDesktopMic] = useState(idleCapture);
   const [countdown, setCountdown] = useState(0);
   const [mobileTranscriptSize, setMobileTranscriptSize] = useState(34);
   const systemAudio = useRef<AudioControlsHandle>(null);
@@ -75,6 +78,8 @@ export default function InterviewWorkspace(props: Props) {
   const pendingInterviewer = useRef('');
   const busyRef = useRef(false);
   const preparingAnswer = useRef(false);
+  const changingStatus = useRef(false);
+  const setTranscriptionRef = useRef<(enabled: boolean) => void>(() => {});
   const alive = useRef(true);
   const request = useRef<AbortController | null>(null);
   const automaticTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -120,9 +125,15 @@ export default function InterviewWorkspace(props: Props) {
     if (!desktop || !desktopSessionId) return;
     const unsubscribeAnswer = desktop.onQuickAnswer(id => { if (id === desktopSessionId) void askRef.current(); });
     const unsubscribeNotice = desktop.onNotice(message => toast.info(message));
+    const onTranscription = (event: Event) => {
+      const request = (event as CustomEvent<{ sessionId: string; enabled: boolean }>).detail;
+      if (request?.sessionId === desktopSessionId && typeof request.enabled === 'boolean') setTranscriptionRef.current(request.enabled);
+    };
+    window.addEventListener('pig:room:transcription', onTranscription);
     return () => {
       unsubscribeAnswer();
       unsubscribeNotice();
+      window.removeEventListener('pig:room:transcription', onTranscription);
       desktop.clear(desktopSessionId);
     };
   }, [desktop, desktopSessionId]);
@@ -136,9 +147,16 @@ export default function InterviewWorkspace(props: Props) {
       notice: answerNotice,
       fontSize: preferences.fontSize,
       answer: selected ? { id: selected.id, question: selected.question, text: selected.answer } : null,
+      transcription: {
+        active: running && [desktopSystem, desktopMic].some(source => source.state !== 'idle' && source.state !== 'finalizing'),
+        available: !!asrMode,
+        pending: statusBusy || desktopSystem.state === 'finalizing' || desktopMic.state === 'finalizing',
+        system: desktopSystem,
+        microphone: desktopMic,
+      },
     };
     desktop.publish(snapshot);
-  }, [desktop, desktopSessionId, desktopQuestion, pendingQuestion, busy, statusBusy, answerNotice, preferences.fontSize, selected]);
+  }, [desktop, desktopSessionId, desktopQuestion, pendingQuestion, busy, statusBusy, answerNotice, preferences.fontSize, selected, running, asrMode, desktopSystem, desktopMic]);
   useEffect(() => {
     if (!images.length || !preferences.screenshotAuto || busy || complete || !visible) {
       const reset = setTimeout(() => setCountdown(0), 0);
@@ -426,22 +444,55 @@ export default function InterviewWorkspace(props: Props) {
   }
 
   async function changeStatus(next: Session['status']) {
-    if (statusBusy) return;
+    if (changingStatus.current) return;
+    changingStatus.current = true;
     setStatusBusy(true);
-    // Request display capture directly in the click gesture, before awaiting I/O.
-    const activation = onStatus(next);
-    if (next === 'active' && asrMode) {
-      if (session.mode !== 'mock' && !phoneInterview) await systemAudio.current?.start(activation);
-      await microphoneAudio.current?.start(activation);
-    } else if (next === 'active') toast.info(session.mode === 'interview' ? '面试已开始；尚未配置语音服务，语音转写暂不可用。' : '练习已开始；尚未配置语音服务，可继续使用文字输入。');
-    try { await activation; } finally { if (alive.current) setStatusBusy(false); }
+    try {
+      // Request display capture directly in the click gesture, before awaiting I/O.
+      const activation = onStatus(next);
+      if (next === 'active' && asrMode) {
+        if (session.mode !== 'mock' && !phoneInterview) await systemAudio.current?.start(activation);
+        await microphoneAudio.current?.start(activation);
+      } else if (next === 'active') toast.info(session.mode === 'interview' ? '面试已开始；尚未配置语音服务，语音转写暂不可用。' : '练习已开始；尚未配置语音服务，可继续使用文字输入。');
+      await activation;
+    } finally {
+      changingStatus.current = false;
+      if (alive.current) setStatusBusy(false);
+    }
   }
+
+  async function setDesktopTranscription(enabled: boolean) {
+    if (!desktopSessionId || changingStatus.current) return;
+    if (!enabled) {
+      systemAudio.current?.stop();
+      microphoneAudio.current?.stop();
+      return;
+    }
+    if (!asrMode) return;
+    if (!running) {
+      await changeStatus('active');
+      return;
+    }
+    changingStatus.current = true;
+    setStatusBusy(true);
+    try {
+      const activation = Promise.resolve(true);
+      await systemAudio.current?.start(activation);
+      if (alive.current && latest.current.visible && latest.current.session.status === 'active') {
+        await microphoneAudio.current?.start(activation);
+      }
+    } finally {
+      changingStatus.current = false;
+      if (alive.current) setStatusBusy(false);
+    }
+  }
+  useEffect(() => { setTranscriptionRef.current = enabled => void setDesktopTranscription(enabled); });
 
   return <div className="interview-room" data-font-size={preferences.fontSize} style={fontStyle}>
     <header className="room-header"><div className="room-title"><button className="icon-button" aria-label="返回面试列表" onClick={() => { if (busy) { toast.info('请等待回答生成并保存后再返回'); return; } onExit(); }}><ArrowLeft size={20} /></button><h1>{session.title}</h1><ClipboardList size={17} className="muted" /></div><div className="room-header-actions"><span className={`room-timer ${running ? 'running' : ''}`}><i />{formatTime(session.duration)}</span>{desktop && desktopSessionId && <button type="button" className="secondary" title="显示或关闭悬浮窗 · Ctrl + Alt + P" onClick={() => void toggleDesktopOverlay()}><Pin size={16} />悬浮窗</button>}<InterviewSettings value={preferences} onChange={onPreferences} model={model} onModelSettings={() => { if (busy) { toast.info('请等待当前回答完成'); return; } onModelSettings(); }} /><button className="primary" disabled={statusBusy || busy} onClick={() => changeStatus(running ? 'ready' : 'active')}>{statusBusy ? <Loader2 size={16} className="spin" /> : running ? <Pause size={16} /> : <Play size={16} fill="currentColor" />}{running ? '暂停面试' : complete ? '继续面试' : '开始面试'}</button>{running && <button className="icon-button" title="结束面试" aria-label="结束面试" disabled={busy || statusBusy} onClick={() => changeStatus('complete')}><Square size={17} /></button>}</div></header>
     <div ref={roomColumns} className="room-columns" style={{ '--mobile-transcript-size': `${mobileTranscriptSize}%` } as CSSProperties}>
       <section className="room-transcript" aria-label="实时语音与对话"><div className="room-strip transcript-strip"><ShieldCheck size={14} /><span>{phoneInterview ? aiReady ? '手机面试 · AI 会纠错并理解手机麦克风中的对话' : '手机面试 · 面试猪运行在手机，仅使用手机麦克风' : aiReady ? 'AI 会智能纠错并结合上下文理解真实意图，原始识别可随时核对' : '系统音频是面试官，麦克风是我'}</span></div>
-        <div className={`room-audio-sources ${phoneInterview ? 'phone-only' : ''}`}>{!phoneInterview && <AudioControls ref={systemAudio} sessionId={`${session.id}-system`} enabled={running && visible} captureAllowed={false} ready={!!asrMode} sentencePauseMs={preferences.sentencePauseMs} mode={asrMode} connection={asrConnection} onTranscript={text => receiveTranscript(text, 'interviewer')} onImage={() => {}} showScreenshot={false} captureLabel="系统音频 · 面试官" />}<AudioControls ref={microphoneAudio} sessionId={`${session.id}-mic`} enabled={running && visible} captureAllowed={false} ready={!!asrMode} sentencePauseMs={preferences.sentencePauseMs} mode={asrMode} connection={asrConnection} onTranscript={text => receiveTranscript(text, phoneInterview ? 'phone' : 'me')} onImage={() => {}} showScreenshot={false} captureSource="microphone" captureLabel={phoneInterview ? '手机麦克风 · 面试对话' : '麦克风 · 我'} /></div>
+        <div className={`room-audio-sources ${phoneInterview ? 'phone-only' : ''}`}>{!phoneInterview && <AudioControls ref={systemAudio} sessionId={`${session.id}-system`} enabled={running && visible} captureAllowed={false} ready={!!asrMode} sentencePauseMs={preferences.sentencePauseMs} mode={asrMode} connection={asrConnection} onTranscript={text => receiveTranscript(text, 'interviewer')} onCapturePreview={desktop && desktopSessionId ? setDesktopSystem : undefined} onImage={() => {}} showScreenshot={false} captureLabel="系统音频 · 面试官" />}<AudioControls ref={microphoneAudio} sessionId={`${session.id}-mic`} enabled={running && visible} captureAllowed={false} ready={!!asrMode} sentencePauseMs={preferences.sentencePauseMs} mode={asrMode} connection={asrConnection} onTranscript={text => receiveTranscript(text, phoneInterview ? 'phone' : 'me')} onCapturePreview={desktop && desktopSessionId ? setDesktopMic : undefined} onImage={() => {}} showScreenshot={false} captureSource="microphone" captureLabel={phoneInterview ? '手机麦克风 · 面试对话' : '麦克风 · 我'} /></div>
         {!running && !complete && !transcripts.length && !session.messages.length && <div className={`room-capture-hint ${phoneInterview ? 'phone-hint' : ''}`}>{phoneInterview ? <><Smartphone size={14} />请在手机浏览器中使用本页面。点击“开始面试”后允许手机麦克风；通话时建议开启扬声器或免提，快答会读取最近一条转写。</> : '点击“开始面试”后，分别开启系统音频和麦克风。'}</div>}
         <div className="room-transcript-scroll" ref={transcriptBody} aria-label="对话记录" role="log" aria-live="polite">
           {session.mode === 'mock' && !complete && <div className="mock-prompt"><span><Mic size={16} />第 {session.messages.length + 1} 题</span><h3>{mockQuestions[session.messages.length % mockQuestions.length]}</h3><p>输入或说出你的回答，点击快答获取反馈。</p></div>}
