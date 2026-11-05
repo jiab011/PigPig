@@ -12,12 +12,10 @@
   "devDependencies": {
     "@electron-forge/cli": "8.0.1",
     "@electron-forge/maker-zip": "8.0.1",
+    "@electron/asar": "4.3.1",
     "electron": "45.2.3"
   },
   "config": {
     "forge": "./forge.config.cjs"
-  },
-  "dependencies": {
-    "site-creator-vinext-starter": "file:.."
   }
 }
