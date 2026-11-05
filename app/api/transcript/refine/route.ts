@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { connectionSchema, connectionUrl } from '@/lib/connection';
-import { configuration, failure, HttpError, identity, mutationGuard, readData } from '@/lib/server';
+import { configuration, failure, findSession, HttpError, identity, mutationGuard, readLinkedDocuments } from '@/lib/server';
 import { transcriptSchema } from '@/lib/transcript';
 
 const requestSchema = z.object({
@@ -53,8 +53,7 @@ export async function POST(request: Request) {
     const parsed = requestSchema.safeParse(await request.json());
     if (!parsed.success) throw new HttpError('转写纠错参数不正确。');
     const body = parsed.data;
-    const data = await readData(owner);
-    const session = data.sessions.find(item => item.id === body.sessionId);
+    const session = await findSession(owner, body.sessionId);
     if (!session) throw new HttpError('面试记录不存在。', 404);
 
     let customBase: string | undefined;
@@ -67,9 +66,7 @@ export async function POST(request: Request) {
     if (!config.key) return Response.json({ text: body.text, changed: false, source: '原始语音识别' });
     if (new URL(config.base).protocol !== 'https:') throw new HttpError('模型服务地址必须使用 HTTPS。', 503);
 
-    const relatedDocuments = data.documents.filter(document =>
-      document.id === session.resumeId || session.knowledgeIds.includes(document.id),
-    );
+    const relatedDocuments = await readLinkedDocuments(owner, session);
     // Transcript cleanup runs after every completed sentence. Keep this prompt small so it
     // behaves like a realtime operation instead of resending the full resume each time.
     const documentContext = relatedDocuments

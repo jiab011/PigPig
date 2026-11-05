@@ -19,10 +19,13 @@ r=await request('/api/data','PATCH',{action:'transcript',id:session.id,transcrip
 r=await request('/api/data');assert.equal(r.data.data.sessions[0].transcripts.length,2);assert.deepEqual(r.data.data.sessions[0].transcripts.map(t=>t.speaker).sort(),['interviewer','me']);assert.equal(r.data.data.sessions[0].transcripts.find(t=>t.id===corrected.id).text,corrected.text);
 r=await request('/api/answer','POST',{question:'面试官问题：请介绍自己。\n我的回答：我是一名前端工程师。',sessionId:session.id,action:'feedback'});assert.equal(r.status,200);assert.ok(r.data.answer.length>100);assert.match(r.data.source,/练习示例|AI ·/);
 const message={id:randomUUID(),question:'测试问题',answer:r.data.answer,source:r.data.source,time:new Date().toISOString()};
-r=await request('/api/data','PATCH',{action:'message',id:session.id,message});assert.equal(r.status,200);
+const sameMessage = {action:'message',id:session.id,message};
+const retries = await Promise.all([request('/api/data','PATCH',sameMessage),request('/api/data','PATCH',sameMessage)]);
+assert.ok(retries.every(result=>result.status===200),'concurrent identical answer saves are acknowledged');
 await Promise.all([request('/api/data','PATCH',{action:'timer',id:session.id,duration:30}),request('/api/data','PATCH',{action:'timer',id:session.id,duration:15})]);
 r=await request('/api/data');assert.equal(r.data.data.sessions[0].messages.length,1);assert.equal(r.data.data.sessions[0].duration,30);
-r=await request('/api/data','PATCH',{action:'message',id:session.id,message});assert.equal(r.status,409);
+r=await request('/api/data','PATCH',sameMessage);assert.equal(r.status,200,'a lost acknowledgement can be retried safely');
+r=await request('/api/data','PATCH',{...sameMessage,message:{...message,answer:'其他回答'}});assert.equal(r.status,409,'a conflicting answer cannot reuse the same ID');
 r=await request('/api/data','POST',undefined,{Origin:'https://untrusted.invalid'});assert.equal(r.status,403);
 const authenticatedCookie=cookie;cookie='';r=await request('/api/data','GET',undefined,{'oai-authenticated-user-id':`${owner}-spoof`});assert.equal(r.status,401,'identity headers cannot replace a login cookie');cookie=authenticatedCookie;
 for(const ext of ['txt','pdf','docx']){const bytes=await readFile(new URL(`../work/fixture.${ext}`,import.meta.url));const form=new FormData();form.set('file',new Blob([bytes]),`fixture.${ext}`);r=await request('/api/import','POST',form);assert.equal(r.status,200,`${ext}: ${JSON.stringify(r.data)}`);assert.match(r.data.text,/Interview/);}
@@ -31,6 +34,11 @@ r=await request('/api/data','PATCH',{action:'message',id:session.id,message:{...
 r=await request('/api/data');assert.equal(r.data.data.sessions.length,0);
 const knowledge = {id:randomUUID(),kind:'knowledge',name:'回收站资料',content:'不会出现在回收站列表的正文',updatedAt:new Date().toISOString(),tags:''};
 r=await request('/api/data','POST',{kind:'documents',record:knowledge});assert.equal(r.status,200);
+const editedKnowledge = {...knowledge,content:'编辑后的内容',updatedAt:new Date(Date.parse(knowledge.updatedAt)+1000).toISOString()};
+const edit = {kind:'documents',record:editedKnowledge,expectedUpdatedAt:knowledge.updatedAt};
+r=await request('/api/data','POST',edit);assert.equal(r.status,200);
+r=await request('/api/data','POST',{...edit,record:{...editedKnowledge,content:'旧标签页的内容'}});assert.equal(r.status,409);
+r=await request('/api/data');assert.equal(r.data.data.documents[0].content,editedKnowledge.content);
 r=await request('/api/data','PATCH',{action:'purge-record',kind:'documents',id:knowledge.id});assert.equal(r.status,404,'active records cannot be permanently deleted');
 r=await request('/api/data','DELETE',{kind:'documents',id:knowledge.id});assert.equal(r.status,200);
 r=await request('/api/data?trash=1');assert.equal(r.status,200);
@@ -44,6 +52,7 @@ r=await request('/api/data','PATCH',{action:'restore-record',kind:'sessions',id:
 r=await request('/api/data');assert.equal(r.data.data.sessions.length,1);assert.equal(r.data.data.sessions[0].messages.length,1);
 assert.equal(r.data.data.documents.length,0,'selective restore leaves other records in the trash');
 r=await request('/api/data','PATCH',{action:'purge-record',kind:'documents',id:knowledge.id});assert.equal(r.status,200);
+r=await request('/api/data','POST',{...edit,expectedUpdatedAt:editedKnowledge.updatedAt});assert.equal(r.status,409,'an open editor cannot resurrect a purged document');
 r=await request('/api/data','PATCH',{action:'restore-record',kind:'documents',id:knowledge.id});assert.equal(r.status,404);
 r=await request('/api/data?trash=1');assert.deepEqual(r.data.records,[]);
 await request('/api/data','DELETE',{kind:'sessions',id:session.id});

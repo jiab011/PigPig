@@ -1,6 +1,6 @@
 import { connectionSchema, connectionUrl } from '@/lib/connection';
 import { z } from 'zod';
-import { configuration, failure, HttpError, identity, mutationGuard, readData } from '@/lib/server';
+import { configuration, failure, findSession, HttpError, identity, mutationGuard, readLinkedDocuments } from '@/lib/server';
 import { practiceAnswer } from '@/lib/practice';
 import { answerInstructions, preferencesSchema } from '@/lib/interview-preferences';
 import { transcriptSchema } from '@/lib/transcript';
@@ -13,7 +13,7 @@ const answerSchema = z.object({
   image: imageSchema.optional(),
   images: z.array(imageSchema).max(4).default([]),
   connection: connectionSchema.optional(),
-  preferences: preferencesSchema.default({}),
+  preferences: preferencesSchema.prefault({}),
   transcripts: z.array(transcriptSchema).max(24).default([]),
 });
 
@@ -27,8 +27,7 @@ export async function POST(request: Request) {
     const body = parsed.data;
     const images = [...body.images, ...(body.image ? [body.image] : [])];
     if (images.length > 4 || images.reduce((sum, image) => sum + image.length, 0) > 7_000_000) throw new HttpError('最多上传 4 张图片，且总大小不能超过 5MB。', 413);
-    const data = await readData(owner);
-    const session = data.sessions.find(s => s.id === body.sessionId);
+    const session = await findSession(owner, body.sessionId);
     if (!session) throw new HttpError('请先创建面试。', 404);
     if (session.status === 'complete') throw new HttpError('本场面试已结束，请重新开始或新建面试。');
     let customBase: string | undefined;
@@ -41,7 +40,7 @@ export async function POST(request: Request) {
       return Response.json({ answer: practiceAnswer(body.question, session, body.action), source: '练习示例 · 非 AI 生成' });
     }
     if (new URL(config.base).protocol !== 'https:') throw new HttpError('模型服务地址必须使用 HTTPS。', 503);
-    const docs = data.documents.filter(d => d.id === session.resumeId || session.knowledgeIds.includes(d.id));
+    const docs = await readLinkedDocuments(owner, session);
     const context = docs.map(d => `<document title=${JSON.stringify(d.name)}>\n${d.content.slice(0, 16000)}\n</document>`).join('\n').slice(0, 45000);
     const transcripts = Array.from(new Map([...(session.transcripts || []).slice(-24), ...body.transcripts].map(t => [t.id, t])).values()).sort((a, b) => a.time.localeCompare(b.time)).slice(-24);
     const conversation = transcripts.map(t => `${t.speaker === 'me' ? '候选人' : t.speaker === 'interviewer' ? '面试官' : t.speaker === 'phone' ? '手机端面试对话（单麦克风）' : '手动输入'}：${t.text}`).join('\n').slice(-16000);

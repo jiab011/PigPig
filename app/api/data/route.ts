@@ -2,7 +2,7 @@ import { languages } from '@/lib/languages';
 import { z } from 'zod';
 import { transcriptSchema } from '@/lib/transcript';
 import type { TrashRecord } from '@/lib/types';
-import { realtimeAsrConfiguration,asrServerState,configuration,database,failure,HttpError,identity,mutationGuard,readData,readRecord } from '@/lib/server';
+import { realtimeAsrConfiguration,asrServerState,configuration,database,failure,findSession,HttpError,identity,mutationGuard,readData } from '@/lib/server';
 const id=z.string().uuid();
 const recordTarget=z.object({kind:z.enum(['sessions','documents']),id});
 const message=z.object({id,question:z.string().min(1).max(12000),answer:z.string().max(50000),source:z.string().max(200),time:z.string().datetime()});
@@ -29,13 +29,19 @@ export async function GET(request:Request){
 }
 export async function POST(request:Request){try{
  mutationGuard(request);const owner=await identity(request);
- const body=z.object({kind:z.enum(['sessions','documents']),record:z.unknown()}).safeParse(await request.json());
+ const body=z.object({kind:z.enum(['sessions','documents']),record:z.unknown(),expectedUpdatedAt:z.string().datetime().optional()}).safeParse(await request.json());
  if(!body.success)throw new HttpError('参数不正确。');
  const parsed=(body.data.kind==='sessions'?session:document).safeParse(body.data.record);
  if(!parsed.success)throw new HttpError('内容不完整或超出长度限制，请检查输入。');
  const payload=JSON.stringify(parsed.data);if(payload.length>900000)throw new HttpError('记录过长，请拆分。',413);
- const result=await database().prepare('INSERT INTO records (owner, kind, id, payload, updated, deleted) VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT(owner, kind, id) DO UPDATE SET payload = excluded.payload, updated = excluded.updated WHERE records.deleted = 0 AND records.kind = ?').bind(owner,body.data.kind,parsed.data.id,payload,new Date().toISOString(),'documents').run();
- if(!result.meta.changes)throw new HttpError('记录已存在或已被删除，请刷新后重试。',409);
+ const {kind,expectedUpdatedAt}=body.data,db=database(),updated=new Date().toISOString();
+ if(expectedUpdatedAt&&kind!=='documents')throw new HttpError('仅文档支持编辑。');
+ const result=expectedUpdatedAt
+  ? await db.prepare("UPDATE records SET payload = ?, updated = ? WHERE owner = ? AND kind = 'documents' AND id = ? AND deleted = 0 AND json_extract(payload, '$.updatedAt') = ?")
+   .bind(payload,updated,owner,parsed.data.id,expectedUpdatedAt).run()
+  : await db.prepare("INSERT INTO records (owner, kind, id, payload, updated, deleted) VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT(owner, kind, id) DO UPDATE SET payload = excluded.payload, updated = excluded.updated WHERE records.deleted = 0 AND records.kind = 'documents'")
+   .bind(owner,kind,parsed.data.id,payload,updated).run();
+ if(!result.meta.changes)throw new HttpError(expectedUpdatedAt?'文档已被修改或删除。请刷新页面后再编辑。':'记录已存在或已被删除，请刷新后重试。',409);
  return Response.json({ok:true});
  }catch(e){return failure(e)}}
 export async function DELETE(request:Request){try{
@@ -71,6 +77,14 @@ export async function PATCH(request:Request){try{
  if(b.action==='message')result=await db.prepare("UPDATE records SET payload = json_insert(payload, '$.messages[#]', json(?)), updated = ? WHERE owner = ? AND kind = 'sessions' AND id = ? AND deleted = 0 AND json_array_length(payload, '$.messages') < 300 AND NOT EXISTS (SELECT 1 FROM json_each(payload, '$.messages') WHERE json_extract(value, '$.id') = ?)").bind(JSON.stringify(b.message),new Date().toISOString(),owner,b.id,b.message.id).run();
  if(b.action==='transcript')result=await db.prepare("UPDATE records SET payload = json_insert(json_set(payload, '$.transcripts', json(coalesce(json_extract(payload, '$.transcripts'), '[]'))), '$.transcripts[#]', json(?)), updated = ? WHERE owner = ? AND kind = 'sessions' AND id = ? AND deleted = 0 AND coalesce(json_array_length(payload, '$.transcripts'), 0) < 1000 AND NOT EXISTS (SELECT 1 FROM json_each(payload, '$.transcripts') WHERE json_extract(value, '$.id') = ?)").bind(JSON.stringify(b.transcript),new Date().toISOString(),owner,b.id,b.transcript.id).run();
  if(b.action==='transcript'&&!result?.meta.changes)result=await db.prepare("UPDATE records SET payload = json_set(payload, (SELECT '$.transcripts[' || key || ']' FROM json_each(payload, '$.transcripts') WHERE json_extract(value, '$.id') = ? LIMIT 1), json(?)), updated = ? WHERE owner = ? AND kind = 'sessions' AND id = ? AND deleted = 0 AND EXISTS (SELECT 1 FROM json_each(payload, '$.transcripts') WHERE json_extract(value, '$.id') = ?)").bind(b.transcript.id,JSON.stringify(b.transcript),new Date().toISOString(),owner,b.id,b.transcript.id).run();
- if(!result?.meta.changes)throw new HttpError('记录已被删除或无法更新，请刷新后重试。',409);
- return Response.json({ok:true,record:await readRecord(owner,'sessions',b.id)});
+ const conflict = () => new HttpError('记录已被删除或无法更新，请刷新后重试。',409);
+ if(!result?.meta.changes&&b.action!=='message')throw conflict();
+ const record=await findSession(owner,b.id);
+ if(!result?.meta.changes&&b.action==='message'){
+  const saved=record?.messages.find(item=>item.id===b.message.id);
+  const {question,answer,source,time}=b.message;
+  if(!saved||saved.question!==question||saved.answer!==answer||saved.source!==source||saved.time!==time)throw conflict();
+ }
+ if(!record)throw new HttpError('记录不存在或已移至回收站。',404);
+ return Response.json({ok:true,record});
  }catch(e){return failure(e)}}

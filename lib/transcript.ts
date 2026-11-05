@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Transcript } from './types';
 
 export const transcriptSchema = z.object({
   id: z.string().uuid(),
@@ -44,4 +45,31 @@ export class TranscriptAccumulator {
 
   clear() { this.segments = []; }
   get pending() { return this.segments.length > 0; }
+}
+
+// Start each deadline when its fragment arrives. Deliver in capture order even
+// when a later correction finishes before an earlier one.
+export class TranscriptDelivery {
+  private tail = Promise.resolve();
+
+  constructor(private readonly waitMs = 2200) {}
+
+  enqueue(raw: Transcript, deliver: (item: Transcript) => void, correction?: Promise<Transcript>) {
+    const ready = correction ? this.withDeadline(raw, correction) : Promise.resolve(raw);
+    this.tail = this.tail.then(() => ready).then(deliver);
+  }
+
+  ready() { return this.tail; }
+
+  private async withDeadline(raw: Transcript, correction: Promise<Transcript>) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const deadline = new Promise<Transcript>(resolve => { timer = setTimeout(() => resolve(raw), this.waitMs); });
+      return await Promise.race([correction, deadline]);
+    } catch {
+      return raw;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 }

@@ -15,9 +15,9 @@
 - 实时 ASR 的短片段会先在浏览器中连续合并，停顿达到设置值后才作为完整消息提交；点击大号“快答”会先收尾当前缓存，避免只回答半句话。设置中可将“分句停顿”调整为灵敏（0.8 秒）、标准（1.4 秒）或稳健（2.2 秒）。
 - 上传图片或用户主动选取窗口截图；支持最多 4 张图片和 3 秒倒计时自动答题。截图分析需要视觉模型。
 - PDF、DOCX、TXT、Markdown 文字提取与编辑。PDF 最多 80 页、文件最多 10MB、文本最多 10 万字；扫描 PDF 需要另行 OCR。
-- 服务端 D1 持久化、用户隔离、原子追加消息、记录搜索、Markdown/JSON 导出、软删除与恢复。
+- 服务端 D1 持久化、管理员工作空间、原子追加消息、记录搜索、Markdown/JSON 导出，以及回收站逐条恢复和永久删除。
 - 面试内设置面板：字号、自定义语音触发词、问题/答案翻译、答案语言跟随问题、简要回答、回答长度/风格、截图答题偏好；设置自动保存在此浏览器。
-- 对话逐条复制/快答、答案翻页、Ctrl+Enter 快答、手机端对话/答案切换、WebMCP 模块导航与摘要读取。
+- 对话逐条复制/快答、答案翻页、Ctrl+Enter 快答、手机端上下分区同时查看对话和答案、WebMCP 模块导航与摘要读取。
 
 ## 本地运行
 
@@ -30,7 +30,7 @@ npm ci
 # 仅在 .env 不存在时创建，避免覆盖已填写的密钥
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 npm run build
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_mature_komodo.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file migrations/0001_initial.sql
 ```
 
 数据库迁移仅需对每个本地 `.wrangler/state` 数据目录执行一次；删除该目录后才需要重新执行。首次初始化完成后，启动完整本地版本：
@@ -78,7 +78,7 @@ npm run make --prefix desktop
 
 ## 云端部署
 
-推送到 GitHub `main` 分支后，`.github/workflows/deploy.yml` 会完成检查、构建、D1 迁移和 Cloudflare 发布。仓库需要配置以下 GitHub Actions Secrets：
+提交针对 `main` 的 Pull Request 后，GitHub Actions 会运行类型检查、构建及隔离数据库冒烟测试。合并到 `main` 后，所有检查通过才执行生产 D1 迁移和 Cloudflare 发布。仓库需要配置以下 GitHub Actions Secrets：
 
 - `CLOUDFLARE_API_TOKEN`：限制到当前 Cloudflare 账号的 Workers 编辑令牌。
 - `CLOUDFLARE_ACCOUNT_ID`：Cloudflare 账号 ID。
@@ -129,7 +129,7 @@ ASR_REALTIME_MODEL=qwen3-asr-flash-realtime
 
 ## 边界
 
-不复用面试猫账号、余额或私有接口。未实现商业收费、微信登录、桌面客户端、全局快捷键、静默转发、跨设备客户端截图配对。模拟面试当前按内置题序进行，配置 AI 后对实际回答给出反馈与追问建议。没有模型密钥时无法验证在线模型生成与 ASR 的实际质量。
+面试猪使用独立账号，目前是单管理员工作空间。多人注册、账号级数据隔离和跨设备截图配对尚未实现。模拟面试按内置题序进行，配置 AI 后对实际回答给出反馈与追问建议。
 
 参考：
 - https://offermore.cc/docs/interface
@@ -148,12 +148,8 @@ node scripts/check-audio-capture.mjs
 node scripts/check-model-settings.mjs
 node scripts/check-project-configuration.mjs
 npm run build
-C:\Users\96111\Documents\Codex\bin\python.cmd scripts/create-fixtures.py
-# smoke-api 需指向生产 Worker 的本地预览，避免开发模拟身份替换测试身份头。
-$env:TEST_BASE_URL='http://127.0.0.1:8787'
-node scripts/smoke-api.mjs
 ```
 
-接口冒烟覆盖会话保存、练习回答、原子追加、计时并发、重复消息防护、用户隔离、跨站拒绝、三类文件解析、软删除与恢复。
+部署工作流会在临时 D1 中运行 `scripts/smoke-api.mjs` 和 `scripts/check-auth.mjs`。接口冒烟覆盖会话保存、练习回答、并发重试、计时、文档编辑冲突、跨站请求拦截、文件解析、回收站，以及改密后撤销旧会话。手动运行时也要使用单独的本地 `--persist-to` 目录，因为测试会创建和删除记录、修改测试账号密码。
 
 2026-09-19：已通过类型检查、静态检查、生产构建、隔离数据库接口冒烟和服务端渲染检查；并使用当前 DeepSeek 项目配置验证真实回答与上下文语音纠错。屏幕共享、麦克风授权和嘈杂环境下的真实 ASR 效果仍需在你的 Edge 中试听确认。

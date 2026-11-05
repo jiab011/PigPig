@@ -3,11 +3,13 @@ name: Deploy to Cloudflare
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: cloudflare-production
-  cancel-in-progress: true
+  group: cloudflare-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -18,25 +20,46 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: npx tsc --noEmit --incremental false
       - run: node scripts/check-interview.mjs
       - run: node scripts/check-asr-recovery.mjs
       - run: node scripts/check-audio-capture.mjs
       - run: node scripts/check-model-settings.mjs
       - run: node scripts/check-project-configuration.mjs
       - run: npm run build
+      - name: Check local Worker and D1
+        shell: bash
+        run: |
+          runtime="$(mktemp -d "$RUNNER_TEMP/interview-pig.XXXXXX")"
+          printf 'ADMIN_USERNAME=admin\nADMIN_PASSWORD=admin\n' > "$runtime/test.env"
+          wrangler=(node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js)
+          "${wrangler[@]}" d1 execute DB --local --config dist/server/wrangler.json --persist-to "$runtime/state" --file migrations/0001_initial.sql
+          "${wrangler[@]}" dev --local --config dist/server/wrangler.json --persist-to "$runtime/state" --env-file "$runtime/test.env" --ip 127.0.0.1 --port 8788 --inspector-port 0 > "$runtime/worker.log" 2>&1 &
+          worker_pid=$!
+          trap 'rc=$?; kill "$worker_pid" 2>/dev/null || true; if (( rc != 0 )); then tail -n 60 "$runtime/worker.log"; fi' EXIT
+          base=http://127.0.0.1:8788
+          curl --noproxy '*' --retry 20 --retry-connrefused --retry-delay 1 --max-time 5 -fsS "$base/" -o /dev/null
+          python3 scripts/create-fixtures.py
+          TEST_BASE_URL="$base" node scripts/smoke-api.mjs
+          TEST_BASE="$base" node scripts/check-auth.mjs
       - run: node scripts/configure-cloudflare.mjs
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
       - name: Apply database migrations
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: npx wrangler d1 migrations apply DB --remote --config dist/server/wrangler.json
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Deploy Worker
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: npx wrangler deploy --config dist/server/wrangler.json
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

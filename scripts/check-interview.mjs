@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
@@ -13,40 +14,52 @@ await build({
     contents: `export { POST as answerPost } from './app/api/answer/route';
       export { POST as refinePost } from './app/api/transcript/refine/route';
       export { defaultPreferences, preferencesSchema, matchesVoiceTrigger, answerInstructions } from './lib/interview-preferences';
-      export { TranscriptAccumulator, mergeTranscriptSegments } from './lib/transcript';
+      export { TranscriptAccumulator, TranscriptDelivery, mergeTranscriptSegments } from './lib/transcript';
       export { splitDesktopAnswer } from './lib/desktop-overlay';
       export { default as Workspace, latestVoiceQuestion } from './app/interview-workspace';
       export { default as Settings } from './app/interview-settings';`,
     resolveDir: root, loader: 'ts',
   },
   bundle: true, platform: 'node', format: 'cjs', packages: 'external', outfile: fileURLToPath(output), jsx: 'automatic',
+  define: { 'process.env.AI_API_KEY': 'undefined' },
   plugins: [{ name: 'isolated-data', setup(builder) {
-    builder.onResolve({ filter: /^@\/lib\/server$/ }, () => ({ path: 'server', namespace: 'test-data' }));
-    builder.onLoad({ filter: /.*/, namespace: 'test-data' }, () => ({ loader: 'js', contents: `
-      export class HttpError extends Error { constructor(message,status=400){super(message);this.status=status} }
-      export const identity=()=> 'test-owner';
-      export const mutationGuard=()=>{};
-      export const readData=async()=>globalThis.__interviewTestData;
-      export const configuration=()=>globalThis.__interviewTestConfig;
-      export const failure=error=>Response.json({error:error.message},{status:error.status||503});
-    ` }));
+    builder.onResolve({ filter: /^cloudflare:workers$/ }, () => ({ path: 'env', namespace: 'test-data' }));
+    builder.onResolve({ filter: /^\.\/auth$/ }, args => args.importer.replaceAll('\\', '/').endsWith('/lib/server.ts') ? { path: 'auth', namespace: 'test-data' } : null);
+    builder.onLoad({ filter: /.*/, namespace: 'test-data' }, args => ({
+      loader: 'js', contents: args.path === 'env' ? 'export const env=globalThis.__interviewTestEnv;' : 'export const requireIdentity=async()=> "test-owner";',
+    }));
   } }],
 });
 
 const require = createRequire(import.meta.url);
-const { answerPost, refinePost, defaultPreferences, preferencesSchema, matchesVoiceTrigger, answerInstructions, TranscriptAccumulator, mergeTranscriptSegments, Workspace, latestVoiceQuestion, Settings, splitDesktopAnswer } = require(fileURLToPath(output));
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
+const database = new DatabaseSync(':memory:');
+database.exec(await readFile(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8'));
+globalThis.__interviewTestEnv = {
+  AI_API_KEY: 'test-key-not-a-secret', AI_BASE_URL: 'https://model.example/v1', AI_MODEL: 'test-model',
+  DB: {
+    prepare: sql => ({ bind: (...args) => ({
+      first: async () => database.prepare(sql).get(...args),
+      all: async () => ({ results: database.prepare(sql).all(...args) }),
+    }) }),
+  },
+};
+const { answerPost, refinePost, defaultPreferences, preferencesSchema, matchesVoiceTrigger, answerInstructions, TranscriptAccumulator, TranscriptDelivery, mergeTranscriptSegments, Workspace, latestVoiceQuestion, Settings, splitDesktopAnswer } = require(fileURLToPath(output));
 const resumeId = randomUUID();
 const knowledgeId = randomUUID();
-const session = { id: randomUUID(), title: '检查面试', role: '软件工程师', company: '测试公司', language: '中文', codingLanguage: 'Python', mode: 'interview', interviewMethod: 'computer', resumeId, knowledgeIds: [knowledgeId], createdAt: new Date().toISOString(), duration: 0, status: 'active', transcripts: [], messages: [{ id: randomUUID(), question: '上一个问题', answer: '上一个回答', source: 'test', time: new Date().toISOString() }] };
+const deletedId = randomUUID();
+const session = { id: randomUUID(), title: '检查面试', role: '软件工程师', company: '测试公司', language: '中文', codingLanguage: 'Python', mode: 'interview', interviewMethod: 'computer', resumeId, knowledgeIds: [knowledgeId, deletedId], createdAt: new Date().toISOString(), duration: 0, status: 'active', transcripts: [], messages: [{ id: randomUUID(), question: '上一个问题', answer: '上一个回答', source: 'test', time: new Date().toISOString() }] };
 const transcript = (speaker, text) => ({ id: randomUUID(), speaker, text, time: new Date().toISOString() });
-globalThis.__interviewTestData = { sessions: [session], documents: [
+const insertRecord = database.prepare('INSERT OR REPLACE INTO records (owner, kind, id, payload, updated, deleted) VALUES (?, ?, ?, ?, ?, ?)');
+const store = (kind, record, owner = 'test-owner', deleted = 0) => insertRecord.run(owner, kind, record.id, JSON.stringify(record), session.createdAt, deleted);
+for (const document of [
   { id: resumeId, kind: 'resume', name: '测试简历', content: '真实经历：完成检索项目', tags: '', updatedAt: session.createdAt },
   { id: knowledgeId, kind: 'knowledge', name: '检索项目笔记', content: '项目基准标记为 KBASE-37', tags: '', updatedAt: session.createdAt },
   { id: randomUUID(), kind: 'knowledge', name: '无关项目笔记', content: '另一项目标记为 UNLINKED-81', tags: '', updatedAt: session.createdAt },
-] };
-globalThis.__interviewTestConfig = { key: 'test-key-not-a-secret', base: 'https://model.example/v1', model: 'test-model' };
+]) store('documents', document);
+store('documents', { id: deletedId, name: '删除的知识资料', content: 'DELETED-17' }, 'test-owner', 1);
+store('documents', { id: knowledgeId, name: '其他工作区资料', content: 'OTHER-OWNER-29' }, 'other-owner');
 let upstream;
 let upstreamFailure;
 let correctionResult = { text: '请介绍一下 React 的虚拟 DOM。', confidence: 'high', reason: '修正技术术语并补全断句' };
@@ -57,8 +70,12 @@ globalThis.fetch = async (url, options) => {
   const isCorrection = upstream.body.messages?.[0]?.content?.includes('实时面试语音转写纠错器');
   return Response.json({ choices: [{ message: { content: isCorrection ? JSON.stringify(correctionResult) : '## 简要回答\n核心结论\n## 详细回答\n具体步骤' } }] });
 };
-const request = body => answerPost(new Request('http://127.0.0.1/api/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: '请分析时间复杂度', sessionId: session.id, ...body }) }));
-const refine = body => refinePost(new Request('http://127.0.0.1/api/transcript/refine', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: session.id, text: '请介绍下瑞艾克特的虚你 DOM', speaker: 'interviewer', recent: [], ...body }) }));
+function call(route, path, body) {
+  store('sessions', session);
+  return route(new Request(`http://127.0.0.1/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: session.id, ...body }) }));
+}
+const request = body => call(answerPost, 'answer', { question: '请分析时间复杂度', ...body });
+const refine = body => call(refinePost, 'transcript/refine', { text: '请介绍下瑞艾克特的虚你 DOM', speaker: 'interviewer', recent: [], ...body });
 
 try {
   assert.equal(matchesVoiceTrigger('嗯，我想 一 想。', defaultPreferences.keywords), true);
@@ -91,6 +108,26 @@ try {
   assert.equal(sentence.take('你最有挑战的项目'), '请介绍一下你最有挑战的项目');
   assert.equal(sentence.pending, false);
 
+  const firstFragment = transcript('interviewer', '先问数据库');
+  const secondFragment = transcript('interviewer', '再问索引');
+  const received = [];
+  const deliver = fragment => received.push(fragment.text);
+  const delivery = new TranscriptDelivery();
+  let finishFirst;
+  const slowerCorrection = new Promise(resolve => { finishFirst = resolve; });
+  delivery.enqueue(firstFragment, deliver, slowerCorrection);
+  delivery.enqueue(secondFragment, deliver, Promise.resolve({ ...secondFragment, text: '再问复合索引' }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(received, [], 'a later correction cannot overtake an earlier fragment');
+  finishFirst({ ...firstFragment, text: '先问关系型数据库' });
+  await delivery.ready();
+  assert.deepEqual(received, ['先问关系型数据库', '再问复合索引']);
+  const fallback = new TranscriptDelivery(20);
+  fallback.enqueue(firstFragment, deliver, new Promise(() => {}));
+  fallback.enqueue(secondFragment, deliver);
+  await fallback.ready();
+  assert.deepEqual(received.slice(-2), [firstFragment.text, secondFragment.text], 'a stalled correction delivers raw text and releases later fragments');
+
   const preferences = { ...defaultPreferences, answerLength: '详细', answerStyle: 'STAR 结构', followQuestion: true, translateQuestion: true, translateAnswer: true, questionTranslationLanguage: 'English', answerTranslationLanguage: '日本語' };
   let response = await request({ preferences, transcripts: [transcript('interviewer', '如何优化查询？'), transcript('me', '我做过数据库索引优化。')] });
   assert.equal(response.status, 200);
@@ -108,13 +145,14 @@ try {
   assert.deepEqual(upstream.body.messages.slice(1, 3), [{ role: 'user', content: '上一个问题' }, { role: 'assistant', content: '上一个回答' }]);
   assert.match(system, /检索项目笔记/);
   assert.match(system, /KBASE-37/);
-  assert.doesNotMatch(system, /UNLINKED-81|无关项目笔记/);
+  assert.doesNotMatch(system, /UNLINKED-81|DELETED-17|OTHER-OWNER-29/);
 
   const otherSession = { ...session, id: randomUUID(), resumeId: '', knowledgeIds: [], messages: [], transcripts: [] };
-  globalThis.__interviewTestData.sessions.push(otherSession);
+  store('sessions', otherSession);
   response = await request({ sessionId: otherSession.id });
   assert.equal(response.status, 200);
   assert.doesNotMatch(upstream.body.messages[0].content, /KBASE-37|UNLINKED-81|真实经历：完成检索项目/);
+  assert.match(upstream.body.messages[0].content, /表达风格为自然口语/, 'an omitted preferences object still receives nested defaults');
   assert.equal(upstream.body.messages.length, 2, 'other sessions do not inherit this session’s answer history');
 
   response = await request({ action: 'feedback', question: '我的回答：我负责检索项目。' });
@@ -139,7 +177,7 @@ try {
   const correctionContext = JSON.parse(upstream.body.messages[1].content);
   for (const text of ['软件工程师', '真实经历：完成检索项目', '面试官：我们继续聊前端。', '候选人：好的。', '上一个问题', '请介绍下瑞艾克特的虚你 DOM']) assert.ok(JSON.stringify(correctionContext).includes(text), `missing correction context: ${text}`);
   assert.match(correctionContext.documents, /KBASE-37/);
-  assert.doesNotMatch(correctionContext.documents, /UNLINKED-81/);
+  assert.doesNotMatch(correctionContext.documents, /UNLINKED-81|DELETED-17|OTHER-OWNER-29/);
   assert.equal(JSON.stringify(correctionContext).includes('上一个回答'), false, 'transcript cleanup does not resend long generated answers');
 
   session.interviewMethod = 'phone';
@@ -178,7 +216,7 @@ try {
   session.status = 'complete';
   assert.equal((await request({})).status, 400);
   session.status = 'ready';
-  globalThis.__interviewTestConfig.key = '';
+  globalThis.__interviewTestEnv.AI_API_KEY = '';
   response = await request({});
   assert.match((await response.json()).source, /练习示例/);
   response = await request({ question: '感谢您参加本场 AI 面试，请评价本次面试体验。' });
@@ -230,6 +268,6 @@ try {
   console.log('PASS: buffered sentence merging and adjustable pauses, computer/phone interview modes, latest-message quick answer selection, voice triggers, contextual transcript correction and safe fallback, per-source context, resume and answer history, model instructions, screenshots, validation, practice fallback, and server-rendered workspaces.');
 } finally {
   globalThis.fetch = realFetch;
-  delete globalThis.__interviewTestData;
-  delete globalThis.__interviewTestConfig;
+  delete globalThis.__interviewTestEnv;
+  database.close();
 }
