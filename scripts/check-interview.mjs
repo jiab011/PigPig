@@ -202,8 +202,9 @@ try {
   assert.ok(mockMarkup.includes('在这里输入你的回答'), 'mock interview keeps its answer guidance');
   assert.ok(mockMarkup.includes('获取反馈'));
   assert.ok(!mockMarkup.includes('拍照或上传图片'));
-  assert.ok(workspaceMarkup.includes('下载 Windows 客户端'));
-  assert.ok(!phoneMarkup.includes('下载 Windows 客户端'));
+  assert.ok(workspaceMarkup.includes('使用客户端可以在电脑面试时启用「悬浮窗」功能开启神隐'));
+  assert.ok(workspaceMarkup.includes('下载客户端'));
+  assert.ok(!phoneMarkup.includes('下载客户端'));
   const emptyPhoneSession = { ...phoneSession, messages: [], transcripts: [] };
   const emptyPhoneMarkup = renderToStaticMarkup(React.createElement(Workspace, { visible: true, session: emptyPhoneSession, documents: [], connection: null, asrConnection: null, asrMode: 'aliyun', aiReady: true, preferences: defaultPreferences, onPreferences() {}, onUpdate: async () => true, onStatus: async () => true, onExit() {}, onModelSettings() {}, onExport() {} }));
   for (const label of ['手机浏览器中使用本页面', '允许手机麦克风', '快答会读取最近一条转写']) assert.ok(emptyPhoneMarkup.includes(label), `missing empty phone workspace guidance: ${label}`);

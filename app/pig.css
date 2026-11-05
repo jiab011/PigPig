@@ -83,11 +83,10 @@
   .interview-room .room-export{display:none}
 }
 
-.desktop-download-link { display: inline-flex; align-items: center; gap: 7px; color: #ffe18a; font-size: 13px; font-weight: 600; }
-.desktop-download-link:hover { text-decoration: underline; }
+.desktop-download-link { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; color: #d5dfed; font-size: 12px; white-space: nowrap; }
+.desktop-download-link:hover { background: #19243a; }
 .desktop-download-notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 13px 16px; margin-bottom: 16px; border: 1px solid var(--border); border-radius: 9px; background: #101a2c; }
-.desktop-download-notice strong { font-size: 14px; }
-.desktop-download-notice p, .method-desktop-download small { color: #a6b7ce; font-size: 12px; margin-top: 3px; }
+.desktop-download-notice p, .method-desktop-download small { color: #a6b7ce; font-size: 12px; }
 .auth-desktop-download, .method-desktop-download { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; margin-top: 11px; }
 .auth-desktop-download span { color: #97a7bd; font-size: 11px; }
 .room-desktop-download { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px 14px; padding: 6px 14px; background: #101a2c; border-bottom: 1px solid var(--border); color: #a6b7ce; font-size: 12px; }
