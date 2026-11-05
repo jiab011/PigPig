@@ -1,11 +1,13 @@
-import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, session, shell } from 'electron';
+import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, screen, session, shell } from 'electron';
 import { release } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const productionOrigin = 'https://interview-pig.961114216.workers.dev';
 const origin = !app.isPackaged && process.argv.includes('--local') ? 'http://127.0.0.1:8787' : productionOrigin;
 const overlayPath = '/desktop/overlay';
+const overlayPartition = 'persist:pig-overlay';
 const shortcut = 'Control+Alt+P';
+const overlayMinimum = { width: 320, height: 320 };
 const preload = fileURLToPath(new URL('./preload.cjs', import.meta.url));
 const documentation = new Set([
   'https://api-docs.deepseek.com/',
@@ -100,9 +102,10 @@ function toggleOverlay() {
     return true;
   }
   const win = makeWindow('overlay', {
-    title: '面试猪 · 悬浮窗', width: 460, height: 490, minWidth: 320, minHeight: 320,
-    frame: false, alwaysOnTop: true, skipTaskbar: true, show: false, backgroundColor: '#0b1120',
-  }, session.fromPartition('pig-overlay'));
+    title: '面试猪 · 悬浮窗', width: 460, height: 490, minWidth: overlayMinimum.width, minHeight: overlayMinimum.height,
+    frame: false, alwaysOnTop: true, skipTaskbar: true, show: false,
+    transparent: true, backgroundColor: '#00000000', hasShadow: false, resizable: false,
+  }, session.fromPartition(overlayPartition));
   overlay = win;
   win.setContentProtection(protectedFromCapture);
   const readyTimeout = setTimeout(() => {
@@ -157,6 +160,12 @@ function registerBridge() {
   });
   ipcMain.on('pig:overlay:close', event => {
     if (isSender(event, 'overlay')) closeOverlay();
+  });
+  ipcMain.on('pig:overlay:resize', (event, width, height) => {
+    if (!isSender(event, 'overlay') || !Number.isFinite(width) || !Number.isFinite(height)) return;
+    const { workAreaSize } = screen.getDisplayMatching(overlay.getBounds());
+    const clamp = (value, min, max) => Math.max(min, Math.min(max, Math.round(value)));
+    overlay.setSize(clamp(width, overlayMinimum.width, workAreaSize.width), clamp(height, overlayMinimum.height, workAreaSize.height));
   });
   ipcMain.on('pig:overlay:protect', (event, enabled) => {
     if (!isSender(event, 'overlay') || typeof enabled !== 'boolean') return;
@@ -265,7 +274,7 @@ if (!app.requestSingleInstanceLock()) {
     }
     Menu.setApplicationMenu(null);
     const workspaceSession = session.fromPartition('persist:pig-workbench');
-    const overlaySession = session.fromPartition('pig-overlay');
+    const overlaySession = session.fromPartition(overlayPartition);
     configurePagePolicy(workspaceSession, 'workbench');
     configurePagePolicy(overlaySession, 'overlay');
     overlaySession.setPermissionCheckHandler(() => false);

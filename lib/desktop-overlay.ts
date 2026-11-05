@@ -23,6 +23,7 @@ declare global {
       onState: (listener: (state: DesktopOverlayState) => void) => () => void;
       quickAnswer: (sessionId: string) => void;
       close: () => void;
+      resize?: (width: number, height: number) => void;
       setProtection: (enabled: boolean) => void;
     };
   }

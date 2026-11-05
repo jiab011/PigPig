@@ -18,6 +18,7 @@ if (process.isMainFrame) {
       },
       quickAnswer: sessionId => ipcRenderer.send('pig:overlay:answer', sessionId),
       close: () => ipcRenderer.send('pig:overlay:close'),
+      resize: (width, height) => ipcRenderer.send('pig:overlay:resize', width, height),
       setProtection: enabled => ipcRenderer.send('pig:overlay:protect', enabled),
     });
   } else if (['/', '/app', '/app/'].includes(location.pathname)) {

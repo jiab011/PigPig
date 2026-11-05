@@ -1,11 +1,17 @@
+html:has(.desktop-overlay), body:has(.desktop-overlay) { background: transparent; }
+
 .desktop-overlay {
   --answer-font-size: 16px;
+  --overlay-background-opacity: 0;
+  --overlay-text-opacity: 1;
+  --overlay-border: rgb(70 88 118 / var(--overlay-background-opacity));
   height: 100dvh;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  background: #0b1120;
+  background: rgb(11 17 32 / var(--overlay-background-opacity));
   color: #e9eff9;
-  border: 1px solid #26354c;
+  border: 1px solid var(--overlay-border);
+  text-shadow: 0 1px 2px #080d19, 0 0 3px #080d19;
 }
 .desktop-overlay[data-font-size="小号"] { --answer-font-size: 14px; }
 .desktop-overlay[data-font-size="大号"] { --answer-font-size: 21px; }
@@ -15,10 +21,9 @@
   justify-content: space-between;
   gap: 8px;
   padding: 8px 12px;
-  background: #101a2c;
 }
 .desktop-overlay-header {
-  border-bottom: 1px solid #26354c;
+  border-bottom: 1px solid var(--overlay-border);
   -webkit-app-region: drag;
   app-region: drag;
 }
@@ -28,17 +33,41 @@
   gap: 7px;
 }
 .desktop-overlay-header span { font-size: 13px; color: #b6c5da; }
-.desktop-overlay-header button {
+.desktop-overlay-header-actions { display: flex; align-items: center; gap: 4px; }
+.desktop-overlay-header-actions, .desktop-overlay-header button {
   -webkit-app-region: no-drag;
   app-region: no-drag;
+}
+.desktop-overlay-header button, .desktop-overlay-appearance > summary {
   padding: 7px;
   border-radius: 6px;
+  cursor: pointer;
 }
-.desktop-overlay-header button:hover { background: #25344d; }
-.desktop-overlay-body { overflow: auto; padding: 12px; overflow-wrap: anywhere; }
+.desktop-overlay-header button:hover, .desktop-overlay-appearance > summary:hover { background: #25344d; }
+.desktop-overlay-appearance { position: relative; }
+.desktop-overlay-appearance > summary { display: grid; place-items: center; list-style: none; }
+.desktop-overlay-appearance-panel {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 5px);
+  right: 0;
+  width: 218px;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #34445f;
+  border-radius: 9px;
+  background: #101a2c;
+  text-shadow: none;
+  font-size: 13px;
+}
+.desktop-overlay-appearance-panel label { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.desktop-overlay-appearance-panel input { grid-column: 1 / -1; width: 100%; accent-color: #ffd73e; }
+.desktop-overlay-appearance-panel output { color: #ffe17a; font-variant-numeric: tabular-nums; }
+.desktop-overlay-appearance-panel button { justify-self: start; color: #d7e0ef; }
+.desktop-overlay-body { overflow: auto; padding: 12px; overflow-wrap: anywhere; opacity: var(--overlay-text-opacity); }
 .desktop-overlay-question, .desktop-overlay-answer {
-  background: #111b2d;
-  border: 1px solid #22334c;
+  border: 1px solid var(--overlay-border);
   border-radius: 10px;
   padding: 12px;
   margin-bottom: 10px;
@@ -48,10 +77,24 @@
 .desktop-overlay-answer h2 { margin: 3px 0 12px; font-size: 15px; font-weight: 650; }
 .desktop-overlay-answer > .desktop-overlay-spoken { color: #ffe17a; }
 .desktop-overlay-answer .formatted-answer { font-size: var(--answer-font-size); margin-top: 4px; }
-.desktop-overlay-answer details { margin-top: 10px; border-top: 1px solid #26354c; }
+.desktop-overlay-answer .formatted-answer :is(code, pre) { background: rgb(17 27 45 / var(--overlay-background-opacity)); border-color: var(--overlay-border); }
+.desktop-overlay-answer details { margin-top: 10px; border-top: 1px solid var(--overlay-border); }
 .desktop-overlay-answer summary { padding-top: 8px; cursor: pointer; font-size: 13px; }
 .desktop-overlay-empty, .desktop-overlay-status { color: #b6c5da; font-size: 13px; margin: 4px 0 12px; }
 .desktop-overlay-status svg { flex: none; }
-.desktop-overlay-actions { border-top: 1px solid #26354c; }
+.desktop-overlay-actions { position: relative; border-top: 1px solid var(--overlay-border); padding-right: 38px; }
 .desktop-overlay-actions button { min-height: 35px; padding: 6px 10px; border-radius: 7px; font-size: 13px; }
+.desktop-overlay-actions .primary { color: #ffe17a; border-color: #ffe17a; background: transparent; }
+.desktop-overlay-actions .primary:hover:not(:disabled) { background: #25344d; }
 .desktop-overlay-actions button[aria-pressed="true"] { color: #94e8c3; background: #153b33; }
+.desktop-overlay-actions .desktop-overlay-resize {
+  position: absolute;
+  bottom: 4px;
+  right: 3px;
+  min-height: 24px;
+  padding: 5px;
+  color: #c3cfe1;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.desktop-overlay-actions .desktop-overlay-resize:hover { background: #25344d; }
