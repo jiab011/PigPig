@@ -29,8 +29,24 @@ for(const ext of ['txt','pdf','docx']){const bytes=await readFile(new URL(`../wo
 r=await request('/api/data','DELETE',{kind:'sessions',id:session.id});assert.equal(r.status,200);
 r=await request('/api/data','PATCH',{action:'message',id:session.id,message:{...message,id:randomUUID()}});assert.equal(r.status,409);
 r=await request('/api/data');assert.equal(r.data.data.sessions.length,0);
-r=await request('/api/data','PATCH',{action:'restore'});assert.equal(r.status,200);
+const knowledge = {id:randomUUID(),kind:'knowledge',name:'回收站资料',content:'不会出现在回收站列表的正文',updatedAt:new Date().toISOString(),tags:''};
+r=await request('/api/data','POST',{kind:'documents',record:knowledge});assert.equal(r.status,200);
+r=await request('/api/data','PATCH',{action:'purge-record',kind:'documents',id:knowledge.id});assert.equal(r.status,404,'active records cannot be permanently deleted');
+r=await request('/api/data','DELETE',{kind:'documents',id:knowledge.id});assert.equal(r.status,200);
+r=await request('/api/data?trash=1');assert.equal(r.status,200);
+assert.deepEqual(r.data.records.map(({id,kind,name,type})=>({id,kind,name,type})),[
+ {id:knowledge.id,kind:'documents',name:knowledge.name,type:'knowledge'},
+ {id:session.id,kind:'sessions',name:session.title,type:'mock'},
+]);
+assert.ok(r.data.records.every(record=>record.deletedAt&&!('content' in record)&&!('payload' in record)));
+cookie='';r=await request('/api/data?trash=1');assert.equal(r.status,401);cookie=authenticatedCookie;
+r=await request('/api/data','PATCH',{action:'restore-record',kind:'sessions',id:session.id});assert.equal(r.status,200);
 r=await request('/api/data');assert.equal(r.data.data.sessions.length,1);assert.equal(r.data.data.sessions[0].messages.length,1);
+assert.equal(r.data.data.documents.length,0,'selective restore leaves other records in the trash');
+r=await request('/api/data','PATCH',{action:'purge-record',kind:'documents',id:knowledge.id});assert.equal(r.status,200);
+r=await request('/api/data','PATCH',{action:'restore-record',kind:'documents',id:knowledge.id});assert.equal(r.status,404);
+r=await request('/api/data?trash=1');assert.deepEqual(r.data.records,[]);
 await request('/api/data','DELETE',{kind:'sessions',id:session.id});
+await request('/api/data','PATCH',{action:'purge-record',kind:'sessions',id:session.id});
 await request('/api/auth','DELETE');
-console.log('PASS: authenticated session persistence, legacy transcript migration, concurrent speaker transcripts, idempotent retries, practice answer, atomic append, monotonic timer, duplicate guard, spoofed identity rejection, CSRF, TXT/PDF/DOCX import, deletion safety and restore.');
+console.log('PASS: authenticated session persistence, legacy transcript migration, concurrent speaker transcripts, idempotent retries, practice answer, atomic append, monotonic timer, duplicate guard, spoofed identity rejection, CSRF, TXT/PDF/DOCX import, and trash listing, selective restore and permanent deletion.');

@@ -38,9 +38,14 @@ const { answerPost, refinePost, defaultPreferences, preferencesSchema, matchesVo
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 const resumeId = randomUUID();
-const session = { id: randomUUID(), title: '检查面试', role: '软件工程师', company: '测试公司', language: '中文', codingLanguage: 'Python', mode: 'interview', interviewMethod: 'computer', resumeId, knowledgeIds: [], createdAt: new Date().toISOString(), duration: 0, status: 'active', transcripts: [], messages: [{ id: randomUUID(), question: '上一个问题', answer: '上一个回答', source: 'test', time: new Date().toISOString() }] };
+const knowledgeId = randomUUID();
+const session = { id: randomUUID(), title: '检查面试', role: '软件工程师', company: '测试公司', language: '中文', codingLanguage: 'Python', mode: 'interview', interviewMethod: 'computer', resumeId, knowledgeIds: [knowledgeId], createdAt: new Date().toISOString(), duration: 0, status: 'active', transcripts: [], messages: [{ id: randomUUID(), question: '上一个问题', answer: '上一个回答', source: 'test', time: new Date().toISOString() }] };
 const transcript = (speaker, text) => ({ id: randomUUID(), speaker, text, time: new Date().toISOString() });
-globalThis.__interviewTestData = { sessions: [session], documents: [{ id: resumeId, kind: 'resume', name: '测试简历', content: '真实经历：完成检索项目', tags: '', updatedAt: session.createdAt }] };
+globalThis.__interviewTestData = { sessions: [session], documents: [
+  { id: resumeId, kind: 'resume', name: '测试简历', content: '真实经历：完成检索项目', tags: '', updatedAt: session.createdAt },
+  { id: knowledgeId, kind: 'knowledge', name: '检索项目笔记', content: '项目基准标记为 KBASE-37', tags: '', updatedAt: session.createdAt },
+  { id: randomUUID(), kind: 'knowledge', name: '无关项目笔记', content: '另一项目标记为 UNLINKED-81', tags: '', updatedAt: session.createdAt },
+] };
 globalThis.__interviewTestConfig = { key: 'test-key-not-a-secret', base: 'https://model.example/v1', model: 'test-model' };
 let upstream;
 let upstreamFailure;
@@ -101,6 +106,16 @@ try {
   assert.match(detailedOnly, /答案使用English/);
   assert.match(detailedOnly, /约 150 字/);
   assert.deepEqual(upstream.body.messages.slice(1, 3), [{ role: 'user', content: '上一个问题' }, { role: 'assistant', content: '上一个回答' }]);
+  assert.match(system, /检索项目笔记/);
+  assert.match(system, /KBASE-37/);
+  assert.doesNotMatch(system, /UNLINKED-81|无关项目笔记/);
+
+  const otherSession = { ...session, id: randomUUID(), resumeId: '', knowledgeIds: [], messages: [], transcripts: [] };
+  globalThis.__interviewTestData.sessions.push(otherSession);
+  response = await request({ sessionId: otherSession.id });
+  assert.equal(response.status, 200);
+  assert.doesNotMatch(upstream.body.messages[0].content, /KBASE-37|UNLINKED-81|真实经历：完成检索项目/);
+  assert.equal(upstream.body.messages.length, 2, 'other sessions do not inherit this session’s answer history');
 
   response = await request({ action: 'feedback', question: '我的回答：我负责检索项目。' });
   assert.equal(response.status, 200);
@@ -123,6 +138,8 @@ try {
   assert.match(upstream.body.messages[0].content, /不得添加原话没有表达的新事实/);
   const correctionContext = JSON.parse(upstream.body.messages[1].content);
   for (const text of ['软件工程师', '真实经历：完成检索项目', '面试官：我们继续聊前端。', '候选人：好的。', '上一个问题', '请介绍下瑞艾克特的虚你 DOM']) assert.ok(JSON.stringify(correctionContext).includes(text), `missing correction context: ${text}`);
+  assert.match(correctionContext.documents, /KBASE-37/);
+  assert.doesNotMatch(correctionContext.documents, /UNLINKED-81/);
   assert.equal(JSON.stringify(correctionContext).includes('上一个回答'), false, 'transcript cleanup does not resend long generated answers');
 
   session.interviewMethod = 'phone';

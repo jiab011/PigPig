@@ -90,5 +90,14 @@
 .auth-desktop-download, .method-desktop-download { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; margin-top: 11px; }
 .auth-desktop-download span { color: #97a7bd; font-size: 11px; }
 .room-desktop-download { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px 14px; padding: 6px 14px; background: #101a2c; border-bottom: 1px solid var(--border); color: #a6b7ce; font-size: 12px; }
+
+.trash-state { display: flex; align-items: center; gap: 12px; min-height: 48px; color: var(--muted-foreground); }
+.trash-list { display: grid; gap: 8px; }
+.trash-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px; border: 1px solid var(--border); border-radius: 9px; }
+.trash-record { flex: 1 1 160px; min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.trash-record span, .trash-confirm p { color: var(--muted-foreground); font-size: 12px; }
+.trash-confirm { display: grid; gap: 6px; }
+.trash-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.trash-actions .secondary { min-height: 36px; padding: 6px 10px; font-size: 13px; }
 .room-photo-status { flex: 0 0 100%; color: #b9c8dc; font-size: 12px; line-height: 1.45; }
 .setting-model-note { color: #a6b7ce; font-size: 12px; padding: 10px 15px; }
