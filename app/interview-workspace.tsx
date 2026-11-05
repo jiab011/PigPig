@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowLeft, Bot, Camera, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Copy, Download, FileText, Loader2, Mic, Pause, PiggyBank, Play, Send, ShieldCheck, Smartphone, Sparkles, Square, Upload, UserRound, X, Zap } from 'lucide-react';
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { ArrowLeft, Bot, Camera, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Copy, Download, FileText, Loader2, Mic, Pause, PiggyBank, Pin, Play, Send, ShieldCheck, Smartphone, Sparkles, Square, Upload, UserRound, X, Zap } from 'lucide-react';
 import { toast } from 'sonner';
+import { AnswerContent } from '@/components/answer-content';
+import type { DesktopOverlaySnapshot } from '@/lib/desktop-overlay';
 import AudioControls, { type AudioControlsHandle } from './audio-controls';
 import InterviewSettings from './interview-settings';
 import { matchesVoiceTrigger, type InterviewPreferences } from '@/lib/interview-preferences';
@@ -42,20 +44,9 @@ export function latestVoiceQuestion(transcripts: Transcript[], method: Interview
   return [...transcripts].reverse().find(item => item.speaker === speaker)?.text || '';
 }
 
-function inlineText(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, index) => part.startsWith('**') ? <strong key={index}>{part.slice(2, -2)}</strong> : part.startsWith('`') ? <code key={index}>{part.slice(1, -1)}</code> : part);
-}
-
-// Render text and fenced code without interpreting model output as HTML.
-export function AnswerContent({ text }: { text: string }) {
-  return <div className="formatted-answer">{text.split(/(```[\s\S]*?```)/g).map((block, index) => {
-    if (block.startsWith('```')) {
-      const code = block.slice(3, -3).replace(/^[^\n]*\n/, '');
-      return <pre key={index}><code>{code}</code></pre>;
-    }
-    return <div key={index}>{block.split('\n').map((line, lineIndex) => /^#{1,3}\s/.test(line) ? <h3 key={lineIndex}>{inlineText(line.replace(/^#{1,3}\s+/, ''))}</h3> : line.trim() ? <p key={lineIndex}>{inlineText(line)}</p> : <div className="answer-paragraph-gap" key={lineIndex} />)}</div>;
-  })}</div>;
-}
+const subscribeDesktopBridge = () => () => {};
+const getDesktopBridge = () => window.pigDesktop;
+const getServerDesktopBridge = () => undefined;
 
 export default function InterviewWorkspace(props: Props) {
   const { visible, session, documents, connection, asrConnection, asrMode, aiReady, preferences, onPreferences, onUpdate, onStatus, onExit, onModelSettings, onExport } = props;
@@ -66,6 +57,7 @@ export default function InterviewWorkspace(props: Props) {
   const [selectedId, setSelectedId] = useState(session.messages.at(-1)?.id || '');
   const [busy, setBusy] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState('');
+  const [answerNotice, setAnswerNotice] = useState('');
   const [unsavedAnswer, setUnsavedAnswer] = useState<Message | null>(null);
   const [capturing, setCapturing] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
@@ -82,6 +74,7 @@ export default function InterviewWorkspace(props: Props) {
   const inputRef = useRef(input);
   const pendingInterviewer = useRef('');
   const busyRef = useRef(false);
+  const preparingAnswer = useRef(false);
   const alive = useRef(true);
   const request = useRef<AbortController | null>(null);
   const automaticTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -96,6 +89,9 @@ export default function InterviewWorkspace(props: Props) {
   const running = session.status === 'active';
   const complete = session.status === 'complete';
   const phoneInterview = session.mode === 'interview' && session.interviewMethod === 'phone';
+  const desktop = useSyncExternalStore(subscribeDesktopBridge, getDesktopBridge, getServerDesktopBridge);
+  const desktopSessionId = visible && session.mode === 'interview' && !phoneInterview && !complete ? session.id : '';
+  const desktopQuestion = desktop && desktopSessionId ? latestVoiceQuestion(transcripts) : '';
   const messages = unsavedAnswer ? [...session.messages.filter(m => m.id !== unsavedAnswer.id), unsavedAnswer] : session.messages;
   const selectedIndex = Math.max(0, messages.findIndex(m => m.id === selectedId));
   const selected = messages.find(m => m.id === selectedId) || messages.at(-1);
@@ -120,6 +116,29 @@ export default function InterviewWorkspace(props: Props) {
   }, []);
   useEffect(() => { transcriptBody.current?.scrollTo({ top: transcriptBody.current.scrollHeight, behavior: 'instant' }); }, [transcripts.length]);
   useEffect(() => { if ((!running || !visible) && automaticTimer.current) clearTimeout(automaticTimer.current); }, [running, visible]);
+  useEffect(() => {
+    if (!desktop || !desktopSessionId) return;
+    const unsubscribeAnswer = desktop.onQuickAnswer(id => { if (id === desktopSessionId) void askRef.current(); });
+    const unsubscribeNotice = desktop.onNotice(message => toast.info(message));
+    return () => {
+      unsubscribeAnswer();
+      unsubscribeNotice();
+      desktop.clear(desktopSessionId);
+    };
+  }, [desktop, desktopSessionId]);
+  useEffect(() => {
+    if (!desktop || !desktopSessionId) return;
+    const snapshot: DesktopOverlaySnapshot = {
+      sessionId: desktopSessionId,
+      latestQuestion: desktopQuestion,
+      pendingQuestion: busy ? pendingQuestion : '',
+      busy: busy || statusBusy,
+      notice: answerNotice,
+      fontSize: preferences.fontSize,
+      answer: selected ? { id: selected.id, question: selected.question, text: selected.answer } : null,
+    };
+    desktop.publish(snapshot);
+  }, [desktop, desktopSessionId, desktopQuestion, pendingQuestion, busy, statusBusy, answerNotice, preferences.fontSize, selected]);
   useEffect(() => {
     if (!images.length || !preferences.screenshotAuto || busy || complete || !visible) {
       const reset = setTimeout(() => setCountdown(0), 0);
@@ -278,19 +297,28 @@ export default function InterviewWorkspace(props: Props) {
 
   async function ask(question?: string, fromTranscript = false) {
     const current = latest.current;
-    if (busyRef.current || !current.visible || current.session.status === 'complete') return;
-    if (unsavedAnswer) { toast.error('请先点击“重试”保存上一条回答，再继续提问'); return; }
+    if (busyRef.current || preparingAnswer.current || !current.visible || current.session.status === 'complete') return;
+    if (unsavedAnswer) {
+      const message = '请回工作台重试保存上一条回答，再继续提问。';
+      setAnswerNotice(message);
+      toast.error(message);
+      return;
+    }
+    setAnswerNotice('');
     let flushed = false;
     if (question === undefined && current.session.mode !== 'mock') {
       flushed = current.session.interviewMethod === 'phone' ? Boolean(microphoneAudio.current?.flush()) : Boolean(systemAudio.current?.flush());
       if (flushed && current.aiReady && pendingCorrections.current.size) {
         // Prefer the corrected sentence, but never make a manual quick-answer feel stuck.
-        await Promise.race([
-          Promise.allSettled([...pendingCorrections.current]),
-          new Promise(resolve => setTimeout(resolve, 2200)),
-        ]);
+        preparingAnswer.current = true;
+        try {
+          await Promise.race([
+            Promise.allSettled([...pendingCorrections.current]),
+            new Promise(resolve => setTimeout(resolve, 2200)),
+          ]);
+        } finally { preparingAnswer.current = false; }
       }
-      if (busyRef.current || latest.current.session.status === 'complete') return;
+      if (!alive.current || busyRef.current || !latest.current.visible || latest.current.session.status === 'complete') return;
     }
     const hasTypedQuestion = Boolean(inputRef.current.trim());
     const recentVoiceQuestion = latestVoiceQuestion(transcriptRef.current, current.session.interviewMethod);
@@ -304,6 +332,7 @@ export default function InterviewWorkspace(props: Props) {
         : current.session.mode === 'mock'
           ? '请先说出或输入你的回答。'
           : '请先输入题目或上传题目截图。';
+      setAnswerNotice(message);
       toast.info(message);
       return;
     }
@@ -328,12 +357,17 @@ export default function InterviewWorkspace(props: Props) {
       const saved = await current.onUpdate(session.id, { action: 'message', message: generated });
       if (!alive.current) return;
       setUnsavedAnswer(saved ? null : generated);
+      if (!saved) setAnswerNotice('回答已生成，请回工作台重试保存。');
       setSelectedId(generated.id);
       setInput(value => value === submitted ? '' : value);
       setImages(value => value.filter(image => !attached.some(old => old.id === image.id)));
       if (pendingInterviewer.current.startsWith(submitted)) pendingInterviewer.current = pendingInterviewer.current.slice(submitted.length).trim();
     } catch (error) {
-      if (alive.current && !controller.signal.aborted) toast.error(error instanceof Error ? error.message : '生成失败，输入与截图已保留');
+      if (alive.current && !controller.signal.aborted) {
+        const message = error instanceof Error ? error.message : '生成失败，输入与截图已保留';
+        setAnswerNotice(message);
+        toast.error(message);
+      }
     } finally {
       busyRef.current = false;
       if (alive.current) {
@@ -345,6 +379,13 @@ export default function InterviewWorkspace(props: Props) {
   }
   // Keep global shortcuts and capture callbacks attached while their behavior follows the latest render.
   useEffect(() => { askRef.current = ask; });
+
+  async function toggleDesktopOverlay() {
+    if (!desktop) return;
+    try {
+      if (!await desktop.toggle()) toast.info('请在电脑面试工作台中打开悬浮窗。');
+    } catch { toast.error('打开悬浮窗失败，请重试。'); }
+  }
 
   function addImage(data: string, name: string) {
     const previous = latest.current.preferences.multiScreenshot ? imageRef.current : [];
@@ -380,7 +421,7 @@ export default function InterviewWorkspace(props: Props) {
       if (!context || !canvas.width) throw Error('无法获取截图');
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
       if (alive.current) addImage(canvas.toDataURL('image/jpeg', 0.85), `屏幕截图 ${imageRef.current.length + 1}`);
-    } catch (error) { if (alive.current) toast.error((error as DOMException).name === 'NotAllowedError' ? '已取消截图' : '截图失败，请改为上传图片'); }
+    } catch (error) { if (alive.current) toast.error(['NotAllowedError', 'AbortError'].includes((error as DOMException).name) ? '已取消截图' : '截图失败，请改为上传图片'); }
     finally { stream?.getTracks().forEach(track => track.stop()); if (alive.current) setCapturing(false); }
   }
 
@@ -397,7 +438,7 @@ export default function InterviewWorkspace(props: Props) {
   }
 
   return <div className="interview-room" data-font-size={preferences.fontSize} style={fontStyle}>
-    <header className="room-header"><div className="room-title"><button className="icon-button" aria-label="返回面试列表" onClick={() => { if (busy) { toast.info('请等待回答生成并保存后再返回'); return; } onExit(); }}><ArrowLeft size={20} /></button><h1>{session.title}</h1><ClipboardList size={17} className="muted" /></div><div className="room-header-actions"><span className={`room-timer ${running ? 'running' : ''}`}><i />{formatTime(session.duration)}</span><InterviewSettings value={preferences} onChange={onPreferences} model={model} onModelSettings={() => { if (busy) { toast.info('请等待当前回答完成'); return; } onModelSettings(); }} /><button className="primary" disabled={statusBusy || busy} onClick={() => changeStatus(running ? 'ready' : 'active')}>{statusBusy ? <Loader2 size={16} className="spin" /> : running ? <Pause size={16} /> : <Play size={16} fill="currentColor" />}{running ? '暂停面试' : complete ? '继续面试' : '开始面试'}</button>{running && <button className="icon-button" title="结束面试" aria-label="结束面试" disabled={busy || statusBusy} onClick={() => changeStatus('complete')}><Square size={17} /></button>}</div></header>
+    <header className="room-header"><div className="room-title"><button className="icon-button" aria-label="返回面试列表" onClick={() => { if (busy) { toast.info('请等待回答生成并保存后再返回'); return; } onExit(); }}><ArrowLeft size={20} /></button><h1>{session.title}</h1><ClipboardList size={17} className="muted" /></div><div className="room-header-actions"><span className={`room-timer ${running ? 'running' : ''}`}><i />{formatTime(session.duration)}</span>{desktop && desktopSessionId && <button type="button" className="secondary" title="显示或关闭悬浮窗 · Ctrl + Alt + P" onClick={() => void toggleDesktopOverlay()}><Pin size={16} />悬浮窗</button>}<InterviewSettings value={preferences} onChange={onPreferences} model={model} onModelSettings={() => { if (busy) { toast.info('请等待当前回答完成'); return; } onModelSettings(); }} /><button className="primary" disabled={statusBusy || busy} onClick={() => changeStatus(running ? 'ready' : 'active')}>{statusBusy ? <Loader2 size={16} className="spin" /> : running ? <Pause size={16} /> : <Play size={16} fill="currentColor" />}{running ? '暂停面试' : complete ? '继续面试' : '开始面试'}</button>{running && <button className="icon-button" title="结束面试" aria-label="结束面试" disabled={busy || statusBusy} onClick={() => changeStatus('complete')}><Square size={17} /></button>}</div></header>
     <div ref={roomColumns} className="room-columns" style={{ '--mobile-transcript-size': `${mobileTranscriptSize}%` } as CSSProperties}>
       <section className="room-transcript" aria-label="实时语音与对话"><div className="room-strip transcript-strip"><ShieldCheck size={14} /><span>{phoneInterview ? aiReady ? '手机面试 · AI 会纠错并理解手机麦克风中的对话' : '手机面试 · 面试猪运行在手机，仅使用手机麦克风' : aiReady ? 'AI 会智能纠错并结合上下文理解真实意图，原始识别可随时核对' : '系统音频是面试官，麦克风是我'}</span></div>
         <div className={`room-audio-sources ${phoneInterview ? 'phone-only' : ''}`}>{!phoneInterview && <AudioControls ref={systemAudio} sessionId={`${session.id}-system`} enabled={running && visible} captureAllowed={false} ready={!!asrMode} sentencePauseMs={preferences.sentencePauseMs} mode={asrMode} connection={asrConnection} onTranscript={text => receiveTranscript(text, 'interviewer')} onImage={() => {}} showScreenshot={false} captureLabel="系统音频 · 面试官" />}<AudioControls ref={microphoneAudio} sessionId={`${session.id}-mic`} enabled={running && visible} captureAllowed={false} ready={!!asrMode} sentencePauseMs={preferences.sentencePauseMs} mode={asrMode} connection={asrConnection} onTranscript={text => receiveTranscript(text, phoneInterview ? 'phone' : 'me')} onImage={() => {}} showScreenshot={false} captureSource="microphone" captureLabel={phoneInterview ? '手机麦克风 · 面试对话' : '麦克风 · 我'} /></div>

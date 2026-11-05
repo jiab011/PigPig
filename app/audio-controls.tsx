@@ -538,7 +538,8 @@ export default function AudioControls({
     } catch (error) {
       if (captureGeneration !== generation.current || !mountedRef.current) return false;
       stopEverything();
-      const cancelled = (error as DOMException).name === 'NotAllowedError';
+      const errorName = (error as DOMException).name;
+      const cancelled = errorName === 'NotAllowedError' || errorName === 'AbortError';
       reportError(cancelled ? (captureSource === 'microphone' ? '麦克风未获授权，点击上方按钮可重试。' : '未开启系统音频共享，点击上方按钮可重试。') : captureSource === 'microphone' ? '无法启动麦克风，请检查设备及浏览器权限。' : '无法共享系统音频，请使用新版 Edge / Chrome，并选择共享音频。');
       return false;
     }

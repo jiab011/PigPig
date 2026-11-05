@@ -52,6 +52,24 @@ npm run start
 
 `npm run dev` 用于开发时即时预览，默认地址为 http://localhost:5173；日常使用完整功能（包括与部署一致的 Worker 和本地 D1 数据）请使用 `npm run start`。生产环境运行在 Cloudflare Workers，并使用亚太区 D1 数据库。
 
+## Windows 桌面悬浮窗
+
+支持 Windows 10 2004 及更新的 x64 系统。在 GitHub Actions 手动运行 **Package Windows Desktop**，下载构建产物并解压，启动其中的 `interview-pig.exe`。客户端连接上方的 Cloudflare 地址，使用同一账号和面试记录。
+
+进入「电脑面试」，点击顶部「悬浮窗」或按 `Ctrl + Alt + P`。小窗会置顶显示最新问题和口语回答，详细内容可展开。开始面试时先选择屏幕以授权 Windows 系统音频，再允许麦克风。关闭小窗可继续面试，回到面试列表或结束面试会清除小窗内容。
+
+「开启捕获保护」由 Windows 应用于小窗，默认关闭。效果取决于会议软件和捕获方式，可用相同共享方式检查预览。
+
+本地打包和联调命令如下。联调前需用上面的 `npm run start` 启动本地网页。
+
+```powershell
+npm ci --prefix desktop
+npm run start --prefix desktop
+npm run make --prefix desktop
+```
+
+本地 ZIP 位于 `desktop/out/make/zip/win32/x64/`。网页和提示词通过原有云端部署更新，窗口或音频采集逻辑更新后重新生成桌面 ZIP。
+
 ## 云端部署
 
 推送到 GitHub `main` 分支后，`.github/workflows/deploy.yml` 会完成检查、构建、D1 迁移和 Cloudflare 发布。仓库需要配置以下 GitHub Actions Secrets：
