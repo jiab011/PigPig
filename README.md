@@ -54,7 +54,9 @@ npm run start
 
 ## Windows 桌面悬浮窗
 
-支持 Windows 10 2004 及更新的 x64 系统。在 GitHub Actions 手动运行 **Package Windows Desktop**，下载构建产物并解压，启动其中的 `interview-pig.exe`。客户端连接上方的 Cloudflare 地址，使用同一账号和面试记录。
+支持 Windows 10 2004 及更新的 x64 系统。从[客户端发布页](https://github.com/ASTPoseidon/interview-pig/releases/latest)下载 ZIP，解压后运行 `interview-pig.exe`。下载需登录有仓库权限的 GitHub 账号。客户端连接上方的 Cloudflare 地址，使用同一账号和面试记录。
+
+更新客户端时提升桌面包版本，再在 GitHub Actions 手动运行 **Package Windows Desktop**。主分支的工作流会为该版本生成下载包并发布到客户端发布页。
 
 进入「电脑面试」，点击顶部「悬浮窗」或按 `Ctrl + Alt + P`。小窗会置顶显示最新问题和口语回答，详细内容可展开。开始面试时先选择屏幕以授权 Windows 系统音频，再允许麦克风。关闭小窗可继续面试，回到面试列表或结束面试会清除小窗内容。
 

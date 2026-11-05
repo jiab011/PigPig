@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ArrowLeft, Bot, Camera, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Copy, Download, FileText, Loader2, Mic, Pause, PiggyBank, Pin, Play, Send, ShieldCheck, Smartphone, Sparkles, Square, Upload, UserRound, X, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { AnswerContent } from '@/components/answer-content';
+import { DesktopDownloadLink } from '@/components/desktop-download';
+import { useDesktopBridge } from '@/hooks/use-desktop-bridge';
 import type { AudioCapturePreview, DesktopOverlaySnapshot } from '@/lib/desktop-overlay';
 import AudioControls, { type AudioControlsHandle } from './audio-controls';
 import InterviewSettings from './interview-settings';
@@ -21,6 +23,7 @@ type Props = {
   asrConnection: AsrConnection | null;
   asrMode: AsrMode | null;
   aiReady: boolean;
+  serverModel?: string;
   preferences: InterviewPreferences;
   onPreferences: (value: InterviewPreferences) => void;
   onUpdate: (id: string, patch: Record<string, unknown>) => Promise<boolean>;
@@ -31,6 +34,7 @@ type Props = {
 };
 
 const mockQuestions = ['请结合应聘岗位，做一个两分钟的自我介绍。', '介绍一个最有挑战的项目，你的职责是什么？', '遇到团队意见不一致时，你会如何处理？', '请介绍一次失败的经历，以及你从中学到了什么。', '你为什么想应聘这个岗位？'];
+const screenshotQuestion = '请以图片中的题目为准，分析并给出答案。';
 const formatTime = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 const speakerName = { me: '我', interviewer: '面试官', phone: '手机端面试对话', manual: '手动输入' };
 const fontScale = {
@@ -44,13 +48,10 @@ export function latestVoiceQuestion(transcripts: Transcript[], method: Interview
   return [...transcripts].reverse().find(item => item.speaker === speaker)?.text || '';
 }
 
-const subscribeDesktopBridge = () => () => {};
-const getDesktopBridge = () => window.pigDesktop;
-const getServerDesktopBridge = () => undefined;
 const idleCapture: AudioCapturePreview = { state: 'idle', status: '尚未收音', text: '' };
 
 export default function InterviewWorkspace(props: Props) {
-  const { visible, session, documents, connection, asrConnection, asrMode, aiReady, preferences, onPreferences, onUpdate, onStatus, onExit, onModelSettings, onExport } = props;
+  const { visible, session, documents, connection, asrConnection, asrMode, aiReady, serverModel, preferences, onPreferences, onUpdate, onStatus, onExit, onModelSettings, onExport } = props;
   const [input, setInput] = useState('');
   const [images, setImages] = useState<Attachment[]>([]);
   const [transcripts, setTranscripts] = useState<Transcript[]>(session.transcripts || []);
@@ -61,6 +62,8 @@ export default function InterviewWorkspace(props: Props) {
   const [answerNotice, setAnswerNotice] = useState('');
   const [unsavedAnswer, setUnsavedAnswer] = useState<Message | null>(null);
   const [capturing, setCapturing] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [imageAutoPaused, setImageAutoPaused] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
   const [desktopSystem, setDesktopSystem] = useState(idleCapture);
   const [desktopMic, setDesktopMic] = useState(idleCapture);
@@ -94,7 +97,8 @@ export default function InterviewWorkspace(props: Props) {
   const running = session.status === 'active';
   const complete = session.status === 'complete';
   const phoneInterview = session.mode === 'interview' && session.interviewMethod === 'phone';
-  const desktop = useSyncExternalStore(subscribeDesktopBridge, getDesktopBridge, getServerDesktopBridge);
+  const mock = session.mode === 'mock';
+  const desktop = useDesktopBridge();
   const desktopSessionId = visible && session.mode === 'interview' && !phoneInterview && !complete ? session.id : '';
   const desktopQuestion = desktop && desktopSessionId ? latestVoiceQuestion(transcripts) : '';
   const messages = unsavedAnswer ? [...session.messages.filter(m => m.id !== unsavedAnswer.id), unsavedAnswer] : session.messages;
@@ -102,7 +106,7 @@ export default function InterviewWorkspace(props: Props) {
   const selected = messages.find(m => m.id === selectedId) || messages.at(-1);
   const activeIndex = selected ? messages.findIndex(m => m.id === selected.id) : selectedIndex;
   const resume = documents.find(d => d.id === session.resumeId);
-  const model = connection?.model || (aiReady ? '服务端已配置模型' : '练习示例');
+  const model = connection?.model || (aiReady ? serverModel || '服务端已配置模型' : '练习示例');
   const selectedFontScale = fontScale[preferences.fontSize];
   const fontStyle = {
     '--answer-font-size': selectedFontScale.answer,
@@ -123,7 +127,7 @@ export default function InterviewWorkspace(props: Props) {
   useEffect(() => { if ((!running || !visible) && automaticTimer.current) clearTimeout(automaticTimer.current); }, [running, visible]);
   useEffect(() => {
     if (!desktop || !desktopSessionId) return;
-    const unsubscribeAnswer = desktop.onQuickAnswer(id => { if (id === desktopSessionId) void askRef.current(); });
+    const unsubscribeAnswer = desktop.onQuickAnswer(id => { if (id === desktopSessionId) void askRef.current(undefined, true); });
     const unsubscribeNotice = desktop.onNotice(message => toast.info(message));
     const onTranscription = (event: Event) => {
       const request = (event as CustomEvent<{ sessionId: string; enabled: boolean }>).detail;
@@ -158,15 +162,15 @@ export default function InterviewWorkspace(props: Props) {
     desktop.publish(snapshot);
   }, [desktop, desktopSessionId, desktopQuestion, pendingQuestion, busy, statusBusy, answerNotice, preferences.fontSize, selected, running, asrMode, desktopSystem, desktopMic]);
   useEffect(() => {
-    if (!images.length || !preferences.screenshotAuto || busy || complete || !visible) {
+    if (!images.length || !preferences.screenshotAuto || imageAutoPaused || capturing || uploading || busy || complete || !visible) {
       const reset = setTimeout(() => setCountdown(0), 0);
       return () => clearTimeout(reset);
     }
     const reset = setTimeout(() => setCountdown(3), 0);
     const clock = setInterval(() => setCountdown(value => Math.max(0, value - 1)), 1000);
-    const timer = setTimeout(() => void askRef.current(inputRef.current || '请分析截图中的题目并给出答案。'), 3000);
+    const timer = setTimeout(() => { if (imageRef.current.length) void askRef.current(); }, 3000);
     return () => { clearTimeout(reset); clearInterval(clock); clearTimeout(timer); };
-  }, [images, preferences.screenshotAuto, busy, complete, visible]);
+  }, [images, preferences.screenshotAuto, imageAutoPaused, capturing, uploading, busy, complete, visible]);
 
   function applyMobileSplit(value: number, commit = false) {
     const next = Math.min(55, Math.max(22, value));
@@ -315,7 +319,7 @@ export default function InterviewWorkspace(props: Props) {
 
   async function ask(question?: string, fromTranscript = false) {
     const current = latest.current;
-    if (busyRef.current || preparingAnswer.current || !current.visible || current.session.status === 'complete') return;
+    if (busyRef.current || preparingAnswer.current || !current.visible || current.session.status === 'complete' || (!fromTranscript && (capturing || uploading))) return;
     if (unsavedAnswer) {
       const message = '请回工作台重试保存上一条回答，再继续提问。';
       setAnswerNotice(message);
@@ -323,8 +327,9 @@ export default function InterviewWorkspace(props: Props) {
       return;
     }
     setAnswerNotice('');
+    const attached = !fromTranscript && current.session.mode !== 'mock' ? [...imageRef.current] : [];
     let flushed = false;
-    if (question === undefined && current.session.mode !== 'mock') {
+    if (question === undefined && !attached.length && current.session.mode !== 'mock') {
       flushed = current.session.interviewMethod === 'phone' ? Boolean(microphoneAudio.current?.flush()) : Boolean(systemAudio.current?.flush());
       if (flushed && current.aiReady && pendingCorrections.current.size) {
         // Prefer the corrected sentence, but never make a manual quick-answer feel stuck.
@@ -341,7 +346,7 @@ export default function InterviewWorkspace(props: Props) {
     const hasTypedQuestion = Boolean(inputRef.current.trim());
     const recentVoiceQuestion = latestVoiceQuestion(transcriptRef.current, current.session.interviewMethod);
     const capturedQuestion = current.session.interviewMethod === 'phone' ? recentVoiceQuestion : pendingInterviewer.current || recentVoiceQuestion;
-    const submitted = (question ?? (inputRef.current || (current.session.mode !== 'mock' ? capturedQuestion : '') || (imageRef.current.length ? '请分析截图中的题目并给出答案。' : ''))).trim();
+    const submitted = (question ?? (inputRef.current.trim() || (attached.length ? screenshotQuestion : current.session.mode !== 'mock' ? capturedQuestion : ''))).trim();
     if (!submitted) {
       const message = current.session.mode === 'interview'
         ? current.session.interviewMethod === 'phone'
@@ -355,9 +360,9 @@ export default function InterviewWorkspace(props: Props) {
       return;
     }
     if (automaticTimer.current) clearTimeout(automaticTimer.current);
-    const attached = [...imageRef.current];
+    if (attached.length) setImageAutoPaused(true);
     const prompt = current.session.mode === 'mock' ? `面试官问题：${mockQuestions[current.session.messages.length % mockQuestions.length]}\n\n我的回答：${submitted}` : submitted;
-    if (!fromTranscript && (question !== undefined || hasTypedQuestion || attached.length)) appendTranscript(submitted, 'manual');
+    if (!fromTranscript && (hasTypedQuestion || (question !== undefined && !attached.length))) appendTranscript(submitted, 'manual');
     busyRef.current = true;
     setBusy(true);
     setPendingQuestion(prompt);
@@ -377,9 +382,12 @@ export default function InterviewWorkspace(props: Props) {
       setUnsavedAnswer(saved ? null : generated);
       if (!saved) setAnswerNotice('回答已生成，请回工作台重试保存。');
       setSelectedId(generated.id);
-      setInput(value => value === submitted ? '' : value);
-      setImages(value => value.filter(image => !attached.some(old => old.id === image.id)));
-      if (pendingInterviewer.current.startsWith(submitted)) pendingInterviewer.current = pendingInterviewer.current.slice(submitted.length).trim();
+      if (hasTypedQuestion && !fromTranscript) setInput(value => value.trim() === submitted ? '' : value);
+      if (attached.length) {
+        imageRef.current = imageRef.current.filter(image => !attached.some(old => old.id === image.id));
+        setImages(imageRef.current);
+      }
+      if (!attached.length && pendingInterviewer.current.startsWith(submitted)) pendingInterviewer.current = pendingInterviewer.current.slice(submitted.length).trim();
     } catch (error) {
       if (alive.current && !controller.signal.aborted) {
         const message = error instanceof Error ? error.message : '生成失败，输入与截图已保留';
@@ -390,7 +398,7 @@ export default function InterviewWorkspace(props: Props) {
       busyRef.current = false;
       if (alive.current) {
         setBusy(false);
-        if (!generated) { setCountdown(0); if (current.preferences.screenshotAuto && attached.length) current.onPreferences({ ...latest.current.preferences, screenshotAuto: false }); }
+        if (!generated) setCountdown(0);
         if (generated && pendingInterviewer.current && latest.current.preferences.autoAnswer && latest.current.session.status === 'active' && latest.current.session.mode !== 'mock') automaticTimer.current = setTimeout(() => void askRef.current(pendingInterviewer.current, true), 1300);
       }
     }
@@ -411,16 +419,33 @@ export default function InterviewWorkspace(props: Props) {
     if (data.length + previous.reduce((sum, image) => sum + image.data.length, 0) > 7_000_000) { toast.error('截图总大小过大，请选择更小的图片'); return; }
     const next = [...previous, { id: crypto.randomUUID(), data, name }];
     imageRef.current = next;
+    setAnswerNotice('');
+    setImageAutoPaused(false);
     setImages(next);
   }
 
   async function uploadImages(files: FileList | null) {
     if (!files) return;
-    for (const file of Array.from(files).slice(0, preferences.multiScreenshot ? 4 : 1)) {
-      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) { toast.error('请选择 5MB 以内的 PNG、JPG 或 WebP 图片'); continue; }
-      const data = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(file); }).catch(() => '');
-      if (data && alive.current) addImage(data, file.name);
+    setUploading(true);
+    try {
+      const selected = Array.from(files);
+      const limit = preferences.multiScreenshot ? 4 - imageRef.current.length : 1;
+      if (limit <= 0) { toast.info('一道题最多添加 4 张图片。'); return; }
+      if (selected.length > limit) toast.info(`本次最多添加 ${limit} 张图片。`);
+      for (const file of selected.slice(0, limit)) {
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) { toast.error('请选择 5MB 以内的 PNG、JPG 或 WebP 图片'); continue; }
+        const data = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(file); }).catch(() => '');
+        if (data && alive.current) addImage(data, file.name);
+      }
+    } finally {
+      if (alive.current) setUploading(false);
     }
+  }
+
+  function removeImage(id: string) {
+    imageRef.current = imageRef.current.filter(image => image.id !== id);
+    setImages(imageRef.current);
+    setAnswerNotice('');
   }
 
   async function screenshot() {
@@ -489,17 +514,18 @@ export default function InterviewWorkspace(props: Props) {
   useEffect(() => { setTranscriptionRef.current = enabled => void setDesktopTranscription(enabled); });
 
   return <div className="interview-room" data-font-size={preferences.fontSize} style={fontStyle}>
-    <header className="room-header"><div className="room-title"><button className="icon-button" aria-label="返回面试列表" onClick={() => { if (busy) { toast.info('请等待回答生成并保存后再返回'); return; } onExit(); }}><ArrowLeft size={20} /></button><h1>{session.title}</h1><ClipboardList size={17} className="muted" /></div><div className="room-header-actions"><span className={`room-timer ${running ? 'running' : ''}`}><i />{formatTime(session.duration)}</span>{desktop && desktopSessionId && <button type="button" className="secondary" title="显示或关闭悬浮窗 · Ctrl + Alt + P" onClick={() => void toggleDesktopOverlay()}><Pin size={16} />悬浮窗</button>}<InterviewSettings value={preferences} onChange={onPreferences} model={model} onModelSettings={() => { if (busy) { toast.info('请等待当前回答完成'); return; } onModelSettings(); }} /><button className="primary" disabled={statusBusy || busy} onClick={() => changeStatus(running ? 'ready' : 'active')}>{statusBusy ? <Loader2 size={16} className="spin" /> : running ? <Pause size={16} /> : <Play size={16} fill="currentColor" />}{running ? '暂停面试' : complete ? '继续面试' : '开始面试'}</button>{running && <button className="icon-button" title="结束面试" aria-label="结束面试" disabled={busy || statusBusy} onClick={() => changeStatus('complete')}><Square size={17} /></button>}</div></header>
+    <header className="room-header"><div className="room-title"><button className="icon-button" aria-label="返回面试列表" onClick={() => { if (busy) { toast.info('请等待回答生成并保存后再返回'); return; } onExit(); }}><ArrowLeft size={20} /></button><h1>{session.title}</h1><ClipboardList size={17} className="muted" /></div><div className="room-header-actions"><span className={`room-timer ${running ? 'running' : ''}`}><i />{formatTime(session.duration)}</span>{desktop && desktopSessionId && <button type="button" className="secondary" title="显示或关闭悬浮窗 · Ctrl + Alt + P" onClick={() => void toggleDesktopOverlay()}><Pin size={16} />悬浮窗</button>}<InterviewSettings value={preferences} onChange={onPreferences} model={model} aiReady={aiReady} mode={mock ? 'mock' : phoneInterview ? 'phone' : session.mode === 'written' ? 'written' : 'computer'} onModelSettings={() => { if (busy) { toast.info('请等待当前回答完成'); return; } onModelSettings(); }} /><button className="primary" disabled={statusBusy || busy} onClick={() => changeStatus(running ? 'ready' : 'active')}>{statusBusy ? <Loader2 size={16} className="spin" /> : running ? <Pause size={16} /> : <Play size={16} fill="currentColor" />}{mock ? running ? '暂停练习' : '开始练习' : running ? '暂停面试' : complete ? '继续面试' : '开始面试'}</button>{running && <button className="icon-button" title="结束面试" aria-label="结束面试" disabled={busy || statusBusy} onClick={() => changeStatus('complete')}><Square size={17} /></button>}</div></header>
+    {!desktop && desktopSessionId && <div className="room-desktop-download"><span>在 Windows 客户端登录同一账号，即可在电脑面试中打开悬浮窗。</span><DesktopDownloadLink /></div>}
     <div ref={roomColumns} className="room-columns" style={{ '--mobile-transcript-size': `${mobileTranscriptSize}%` } as CSSProperties}>
       <section className="room-transcript" aria-label="实时语音与对话"><div className="room-strip transcript-strip"><ShieldCheck size={14} /><span>{phoneInterview ? aiReady ? '手机面试 · AI 会纠错并理解手机麦克风中的对话' : '手机面试 · 面试猪运行在手机，仅使用手机麦克风' : aiReady ? 'AI 会智能纠错并结合上下文理解真实意图，原始识别可随时核对' : '系统音频是面试官，麦克风是我'}</span></div>
         <div className={`room-audio-sources ${phoneInterview ? 'phone-only' : ''}`}>{!phoneInterview && <AudioControls ref={systemAudio} sessionId={`${session.id}-system`} enabled={running && visible} captureAllowed={false} ready={!!asrMode} sentencePauseMs={preferences.sentencePauseMs} mode={asrMode} connection={asrConnection} onTranscript={text => receiveTranscript(text, 'interviewer')} onCapturePreview={desktop && desktopSessionId ? setDesktopSystem : undefined} onImage={() => {}} showScreenshot={false} captureLabel="系统音频 · 面试官" />}<AudioControls ref={microphoneAudio} sessionId={`${session.id}-mic`} enabled={running && visible} captureAllowed={false} ready={!!asrMode} sentencePauseMs={preferences.sentencePauseMs} mode={asrMode} connection={asrConnection} onTranscript={text => receiveTranscript(text, phoneInterview ? 'phone' : 'me')} onCapturePreview={desktop && desktopSessionId ? setDesktopMic : undefined} onImage={() => {}} showScreenshot={false} captureSource="microphone" captureLabel={phoneInterview ? '手机麦克风 · 面试对话' : '麦克风 · 我'} /></div>
-        {!running && !complete && !transcripts.length && !session.messages.length && <div className={`room-capture-hint ${phoneInterview ? 'phone-hint' : ''}`}>{phoneInterview ? <><Smartphone size={14} />请在手机浏览器中使用本页面。点击“开始面试”后允许手机麦克风；通话时建议开启扬声器或免提，快答会读取最近一条转写。</> : '点击“开始面试”后，分别开启系统音频和麦克风。'}</div>}
+        {!running && !complete && !transcripts.length && !session.messages.length && <div className={`room-capture-hint ${phoneInterview ? 'phone-hint' : ''}`}>{phoneInterview ? <><Smartphone size={14} />请在手机浏览器中使用本页面。点击“开始面试”后允许手机麦克风；通话时建议开启扬声器或免提，快答会读取最近一条转写。</> : mock ? '点击“开始练习”后可使用麦克风，也可直接输入回答。' : '点击“开始面试”后，分别开启系统音频和麦克风。'}</div>}
         <div className="room-transcript-scroll" ref={transcriptBody} aria-label="对话记录" role="log" aria-live="polite">
-          {session.mode === 'mock' && !complete && <div className="mock-prompt"><span><Mic size={16} />第 {session.messages.length + 1} 题</span><h3>{mockQuestions[session.messages.length % mockQuestions.length]}</h3><p>输入或说出你的回答，点击快答获取反馈。</p></div>}
-          {(!transcripts.length ? session.messages.map(message => <article key={message.id} className="transcript-item manual"><div className="transcript-item-header"><UserRound size={19} /><span>问题</span><button onClick={() => setSelectedId(message.id)}>查看回答</button><button onClick={() => copy(message.question)}>复制</button></div><button className="transcript-bubble legacy-question" onClick={() => setSelectedId(message.id)}>{message.question}</button></article>) : transcripts.map(item => <article key={item.id} className={`transcript-item ${item.speaker}`}><div className="transcript-item-header"><span className="speaker-avatar">{item.speaker === 'me' ? <PiggyBank size={17} /> : item.speaker === 'interviewer' ? <UserRound size={17} /> : item.speaker === 'phone' ? <Smartphone size={16} /> : <PencilIcon />}</span><span>{speakerName[item.speaker]}</span><time>{new Date(item.time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</time>{item.correction && <span className={`transcript-correction ${item.correction}`} title={item.correctionNote}>{item.correction === 'pending' ? <Loader2 size={11} className="spin" /> : item.correction === 'corrected' || item.correction === 'unchanged' ? <Sparkles size={11} /> : <ShieldCheck size={11} />}{item.correction === 'pending' ? 'AI 理解中' : item.correction === 'corrected' ? 'AI 已纠错' : item.correction === 'unchanged' ? 'AI 已复核' : '保留原文'}</span>}<button onClick={() => copy(item.text)}>复制</button><button disabled={busy || complete} onClick={() => void ask(item.text, true)}>快答</button></div><div className={`transcript-bubble ${item.correction === 'pending' ? 'is-correcting' : ''}`}>{item.text}</div>{item.originalText && item.originalText !== item.text && <details className="transcript-original"><summary>查看原始识别</summary><p>{item.originalText}</p>{item.correctionNote && <small>{item.correctionNote}</small>}</details>}{unsavedTranscripts.includes(item.id) && <button className="save-retry" onClick={() => void persistTranscript(item)}>此条尚未保存，点击重试</button>}</article>))}
+          {session.mode === 'mock' && !complete && <div className="mock-prompt"><span><Mic size={16} />第 {session.messages.length + 1} 题</span><h3>{mockQuestions[session.messages.length % mockQuestions.length]}</h3><p>先输入或说出你的回答，再点「获取反馈」。提交后进入下一道预设题。</p></div>}
+          {(!transcripts.length ? session.messages.map(message => <article key={message.id} className="transcript-item manual"><div className="transcript-item-header"><UserRound size={19} /><span>问题</span><button onClick={() => setSelectedId(message.id)}>查看回答</button><button onClick={() => copy(message.question)}>复制</button></div><button className="transcript-bubble legacy-question" onClick={() => setSelectedId(message.id)}>{message.question}</button></article>) : transcripts.map(item => <article key={item.id} className={`transcript-item ${item.speaker}`}><div className="transcript-item-header"><span className="speaker-avatar">{item.speaker === 'me' ? <PiggyBank size={17} /> : item.speaker === 'interviewer' ? <UserRound size={17} /> : item.speaker === 'phone' ? <Smartphone size={16} /> : <PencilIcon />}</span><span>{speakerName[item.speaker]}</span><time>{new Date(item.time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</time>{item.correction && <span className={`transcript-correction ${item.correction}`} title={item.correctionNote}>{item.correction === 'pending' ? <Loader2 size={11} className="spin" /> : item.correction === 'corrected' || item.correction === 'unchanged' ? <Sparkles size={11} /> : <ShieldCheck size={11} />}{item.correction === 'pending' ? 'AI 理解中' : item.correction === 'corrected' ? 'AI 已纠错' : item.correction === 'unchanged' ? 'AI 已复核' : '保留原文'}</span>}<button onClick={() => copy(item.text)}>复制</button>{!mock && <button disabled={busy || complete} onClick={() => void ask(item.text, true)}>快答</button>}</div><div className={`transcript-bubble ${item.correction === 'pending' ? 'is-correcting' : ''}`}>{item.text}</div>{item.originalText && item.originalText !== item.text && <details className="transcript-original"><summary>查看原始识别</summary><p>{item.originalText}</p>{item.correctionNote && <small>{item.correctionNote}</small>}</details>}{unsavedTranscripts.includes(item.id) && <button className="save-retry" onClick={() => void persistTranscript(item)}>此条尚未保存，点击重试</button>}</article>))}
           {!transcripts.length && !session.messages.length && session.mode !== 'mock' && <div className="room-empty transcript-placeholder">{phoneInterview ? <Smartphone size={32} /> : <Mic size={32} />}<h2>{phoneInterview ? '等待手机面试声音' : session.mode === 'interview' ? '准备好，开始交流' : '输入或上传题目'}</h2><p>{phoneInterview ? '在手机浏览器中允许麦克风；通话时建议开启扬声器或免提，识别后点击快答。' : session.mode === 'interview' ? '开启系统音频转写，快答会读取最近识别到的面试官问题。' : '在下方输入题目，或使用截图和图片上传识别题目。'}</p>{session.mode !== 'interview' && <div className="room-suggestions">{['请做一个简单的自我介绍', '介绍一个最有挑战的项目', '你的优势是什么？'].map(question => <button key={question} onClick={() => setInput(question)}>{question}<ChevronRight size={14} /></button>)}</div>}</div>}
         </div>
-        {session.mode !== 'interview' && <form className="room-composer" onSubmit={event => { event.preventDefault(); void ask(); }}><label htmlFor="room-input" className="sr-only">{session.mode === 'mock' ? '输入你的回答' : '输入笔试题目'}</label><textarea id="room-input" disabled={complete} value={input} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(); } }} placeholder={session.mode === 'mock' ? '在这里输入你的回答，回车发送' : '在这里输入笔试题目，回车发送'} /><div className="room-composer-footer"><span>Shift + Enter 换行</span><button type="submit" className="icon-button" aria-label={session.mode === 'mock' ? '发送回答' : '发送题目'} disabled={busy || complete || (!input.trim() && !images.length)}><Send size={17} /></button></div></form>}
+        {session.mode !== 'interview' && <form className="room-composer" onSubmit={event => { event.preventDefault(); void ask(); }}><label htmlFor="room-input" className="sr-only">{session.mode === 'mock' ? '输入你的回答' : '输入笔试题目'}</label><textarea id="room-input" disabled={complete} value={input} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(); } }} placeholder={session.mode === 'mock' ? '在这里输入你的回答，回车发送' : '在这里输入笔试题目，回车发送'} /><div className="room-composer-footer"><span>Shift + Enter 换行</span><button type="submit" className="icon-button" aria-label={mock ? '获取模拟反馈' : '发送题目'} disabled={busy || complete || (!input.trim() && !images.length)}><Send size={17} /></button></div></form>}
       </section>
       <div
         className="room-mobile-divider"
@@ -535,10 +561,10 @@ export default function InterviewWorkspace(props: Props) {
       <section className="room-answer" aria-label="回答建议"><div className="room-strip answer-strip"><ShieldCheck size={14} /><span>{aiReady ? 'AI 生成回答，仅供参考，请仔细甄别' : '练习示例模式 · 配置模型后生成真实 AI 回答'}</span></div>
         <div className="room-answer-scroll" aria-live="polite">
           {complete && <div className="room-complete"><CheckCircle2 size={17} />面试已结束，记录已保存。<button onClick={() => onExport(session)}>导出记录</button></div>}
-          {busy ? <article className="answer-sheet"><h2>{pendingQuestion}</h2><div className="answer-loading"><Loader2 size={23} className="spin" /><div><strong>正在整理回答…</strong><p>结合岗位、简历、知识库和最近对话</p></div></div></article> : selected ? <article className="answer-sheet"><h2>{selected.question}</h2><AnswerContent text={selected.answer} /><footer className="answer-sheet-footer"><span>{selected.source}</span><button className="text-button" onClick={() => copy(selected.answer)}><Copy size={14} />复制回答</button>{unsavedAnswer?.id === selected.id && <button className="save-retry" onClick={async () => { if (await onUpdate(session.id, { action: 'message', message: unsavedAnswer })) setUnsavedAnswer(null); }}>回答尚未保存 · 重试</button>}</footer></article> : <div className="room-empty answer-placeholder"><span className="room-ai-icon"><Bot size={38} /></span><h2>你的面试搭档，已就位</h2><p>选择左侧的问题，或点击下方“快答”。<br />简要回答和详细思路会出现在这里。</p><div className="room-context"><span><FileText size={14} />{resume?.name || '未关联简历'}</span><span><ClipboardList size={14} />{session.role}</span>{session.jobDescription?.trim() && <span><ClipboardList size={14} />已关联职位 JD</span>}<span><Bot size={14} />{model}</span></div></div>}
+          {busy ? <article className="answer-sheet"><h2>{pendingQuestion}</h2><div className="answer-loading"><Loader2 size={23} className="spin" /><div><strong>正在整理回答…</strong><p>结合岗位、简历、知识库和最近对话</p></div></div></article> : selected ? <article className="answer-sheet"><h2>{selected.question}</h2><AnswerContent text={selected.answer} /><footer className="answer-sheet-footer"><span>{selected.source}</span><button className="text-button" onClick={() => copy(selected.answer)}><Copy size={14} />复制回答</button>{unsavedAnswer?.id === selected.id && <button className="save-retry" onClick={async () => { if (await onUpdate(session.id, { action: 'message', message: unsavedAnswer })) setUnsavedAnswer(null); }}>回答尚未保存 · 重试</button>}</footer></article> : <div className="room-empty answer-placeholder"><span className="room-ai-icon"><Bot size={38} /></span><h2>{mock ? '等你完成这道练习题' : '你的面试搭档，已就位'}</h2><p>{mock ? (aiReady ? '提交你的回答后，在这里查看口语改写和具体反馈。' : '提交后会显示固定的自查清单。连接 AI 模型后可获得针对你的反馈。') : <>选择左侧的问题，或点击下方“快答”。<br />简要回答和详细思路会出现在这里。</>}</p><div className="room-context"><span><FileText size={14} />{resume?.name || '未关联简历'}</span><span><ClipboardList size={14} />{session.role}</span>{session.jobDescription?.trim() && <span><ClipboardList size={14} />已关联职位 JD</span>}<span><Bot size={14} />{model}</span></div></div>}
         </div>
-        {images.length > 0 && <div className="room-attachments">{images.map(image => <div className="room-attachment" key={image.id}><img src={image.data} alt={image.name} /><span>{image.name}</span><button className="icon-button" disabled={busy} aria-label={`移除${image.name}`} onClick={() => setImages(items => items.filter(item => item.id !== image.id))}><X size={14} /></button></div>)}{countdown > 0 && <span className="screenshot-countdown">{countdown} 秒后自动答题<button onClick={() => onPreferences({ ...preferences, screenshotAuto: false })}>取消</button></span>}</div>}
-        <footer className="room-answer-toolbar"><div className="answer-pagination"><button className="icon-button" aria-label="上一条回答" disabled={busy || activeIndex <= 0} onClick={() => setSelectedId(messages[activeIndex - 1].id)}><ChevronLeft size={19} /></button><span>{messages.length ? activeIndex + 1 : 0} / {messages.length}</span><button className="icon-button" aria-label="下一条回答" disabled={busy || activeIndex >= messages.length - 1} onClick={() => setSelectedId(messages[activeIndex + 1].id)}><ChevronRight size={19} /></button></div><div className="room-answer-actions"><button className="secondary" disabled={complete || busy || capturing} onClick={() => void screenshot()}>{capturing ? <Loader2 size={16} className="spin" /> : <Camera size={16} />}截屏答题</button><label className={`secondary upload-answer ${busy || complete ? 'disabled' : ''}`} title="上传题目截图"><Upload size={16} /><span>上传</span><input aria-label="上传题目截图" type="file" accept="image/png,image/jpeg,image/webp" multiple={preferences.multiScreenshot} disabled={busy || complete} onChange={event => { void uploadImages(event.target.files); event.target.value = ''; }} /></label><button className="primary quick-answer-main" disabled={busy || complete} onClick={() => void ask()}>{busy ? <Loader2 size={17} className="spin" /> : <Zap size={17} />}快答 <kbd>Ctrl + Enter</kbd></button></div><button className="icon-button room-export" aria-label="导出面试记录" onClick={() => onExport(session)}><Download size={17} /></button></footer>
+        {images.length > 0 && <div className="room-attachments">{images.map(image => <div className="room-attachment" key={image.id}><img src={image.data} alt={image.name} /><span>{image.name}</span><button className="icon-button" disabled={busy} aria-label={`移除${image.name}`} onClick={() => removeImage(image.id)}><X size={14} /></button></div>)}{countdown > 0 && <span className="screenshot-countdown">{countdown} 秒后自动提交图片<button onClick={() => { setImageAutoPaused(true); setCountdown(0); }}>取消本次</button></span>}<p className="room-photo-status" role="status">{answerNotice || (aiReady ? '图片已添加，点击「发送图片答题」。' : '图片已添加，需要配置支持图片输入的 AI 模型。 ')}</p></div>}
+        <footer className="room-answer-toolbar"><div className="answer-pagination"><button className="icon-button" aria-label="上一条回答" disabled={busy || activeIndex <= 0} onClick={() => setSelectedId(messages[activeIndex - 1].id)}><ChevronLeft size={19} /></button><span>{messages.length ? activeIndex + 1 : 0} / {messages.length}</span><button className="icon-button" aria-label="下一条回答" disabled={busy || activeIndex >= messages.length - 1} onClick={() => setSelectedId(messages[activeIndex + 1].id)}><ChevronRight size={19} /></button></div><div className="room-answer-actions">{!mock && <><button className="secondary" disabled={complete || busy || capturing || uploading} onClick={() => void screenshot()}>{capturing ? <Loader2 size={16} className="spin" /> : <Camera size={16} />}截屏答题</button><label className={`secondary upload-answer ${busy || complete || capturing || uploading ? 'disabled' : ''}`} title="拍照或上传图片">{uploading ? <Loader2 size={16} className="spin" /> : <Upload size={16} />}<span>上传</span><input aria-label="拍照或上传图片" type="file" accept="image/png,image/jpeg,image/webp" multiple={preferences.multiScreenshot} disabled={busy || complete || capturing || uploading} onChange={event => { void uploadImages(event.target.files); event.target.value = ''; }} /></label></>}<button className="primary quick-answer-main" disabled={busy || complete || capturing || uploading || (mock && !input.trim())} onClick={() => void ask()}>{busy ? <Loader2 size={17} className="spin" /> : <Zap size={17} />}{mock ? '获取反馈' : images.length ? '发送图片答题' : '快答'} <kbd>Ctrl + Enter</kbd></button></div><button className="icon-button room-export" aria-label="导出面试记录" onClick={() => onExport(session)}><Download size={17} /></button></footer>
       </section>
     </div>
   </div>;

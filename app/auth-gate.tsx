@@ -2,11 +2,14 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Loader2, LockKeyhole, LogOut, PiggyBank, ShieldCheck } from 'lucide-react';
+import { DesktopDownloadLink } from '@/components/desktop-download';
+import { useDesktopBridge } from '@/hooks/use-desktop-bridge';
 
 type User = { username: string; passwordChanged: boolean };
 const AccountContext = createContext<{ user: User; signedOut: () => void } | null>(null);
 
 export default function AuthGate({ children }: { children: ReactNode }) {
+  const desktop = useDesktopBridge();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -52,6 +55,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       {error && <p role="alert" className="auth-error">{error}</p>}
       <button className="primary" disabled={busy}>{busy ? <Loader2 size={17} className="spin" /> : <LockKeyhole size={17} />}登录工作空间</button>
     </form><div className="auth-footnote"><ShieldCheck size={15} />首次使用账号 admin、密码 admin，登录后可在设置中修改。</div>
+    {!desktop && <div className="auth-desktop-download"><DesktopDownloadLink /><span>电脑面试可用悬浮窗 · 需登录 GitHub</span></div>}
   </section></main>;
 }
 

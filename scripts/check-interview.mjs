@@ -154,6 +154,8 @@ try {
   const content = upstream.body.messages.at(-1).content;
   assert.equal(content.filter(part => part.type === 'image_url').length, 4);
   assert.match(content[0].text, /说明空间复杂度/);
+  assert.match(upstream.body.messages[0].content, /以本次图片中的题目为准/);
+  assert.match(upstream.body.messages[0].content, /近期语音转写只作为背景/);
   assert.equal((await request({ images: [image, image, image, image, image] })).status, 400);
   assert.equal((await request({ transcripts: [transcript('unknown', '文字')] })).status, 400);
   session.status = 'complete';
@@ -174,7 +176,14 @@ try {
   assert.equal(correction.text, '没有模型时保留原文');
 
   const settingsMarkup = renderToStaticMarkup(React.createElement(Settings, { inline: true, value: defaultPreferences, onChange() {}, model: 'deepseek-custom', onModelSettings() {} }));
-  for (const label of ['面试内容字号', '立即应用于问题、转写、答案和输入框', '分句停顿', '1.4 秒', '灵敏', '标准', '稳健', '语音触发答题', '答案语言跟随问题', '截屏自动答题', '多图截屏答题', '我想想', 'deepseek-custom']) assert.ok(settingsMarkup.includes(label));
+  for (const label of ['面试内容字号', '立即应用于问题、转写和答案', '分句停顿', '1.4 秒', '灵敏', '标准', '稳健', '语音触发答题', '答案语言跟随问题', '截屏自动答题', '多图截屏答题', '我想想', 'deepseek-custom']) assert.ok(settingsMarkup.includes(label));
+  const phoneSettings = renderToStaticMarkup(React.createElement(Settings, { inline: true, mode: 'phone', value: defaultPreferences, onChange() {}, model: 'deepseek-custom', onModelSettings() {} }));
+  assert.ok(phoneSettings.includes('双方发言都可能触发'));
+  assert.ok(!phoneSettings.includes('语音触发答题'));
+  const mockSettings = renderToStaticMarkup(React.createElement(Settings, { inline: true, mode: 'mock', aiReady: false, value: defaultPreferences, onChange() {}, model: '练习示例', onModelSettings() {} }));
+  assert.ok(mockSettings.includes('固定练习示例'));
+  assert.ok(!mockSettings.includes('截屏自动答题'));
+  assert.ok(!mockSettings.includes('自动答题'));
   session.interviewMethod = 'computer';
   session.transcripts = [{ ...transcript('interviewer', '请介绍一下 React 的虚拟 DOM。'), originalText: '请介绍下瑞艾克特的虚你 DOM', correction: 'corrected', correctionNote: '修正技术术语' }];
   const workspaceMarkup = renderToStaticMarkup(React.createElement(Workspace, { visible: true, session, documents: [], connection: null, asrConnection: null, asrMode: null, aiReady: true, preferences: defaultPreferences, onPreferences() {}, onUpdate: async () => true, onStatus: async () => true, onExit() {}, onModelSettings() {}, onExport() {} }));
@@ -191,6 +200,10 @@ try {
   const mockMarkup = renderToStaticMarkup(React.createElement(Workspace, { visible: true, session: mockSession, documents: [], connection: null, asrConnection: null, asrMode: null, aiReady: true, preferences: defaultPreferences, onPreferences() {}, onUpdate: async () => true, onStatus: async () => true, onExit() {}, onModelSettings() {}, onExport() {} }));
   assert.ok(mockMarkup.includes('id="room-input"'), 'mock interview keeps the candidate answer composer');
   assert.ok(mockMarkup.includes('在这里输入你的回答'), 'mock interview keeps its answer guidance');
+  assert.ok(mockMarkup.includes('获取反馈'));
+  assert.ok(!mockMarkup.includes('拍照或上传图片'));
+  assert.ok(workspaceMarkup.includes('下载 Windows 客户端'));
+  assert.ok(!phoneMarkup.includes('下载 Windows 客户端'));
   const emptyPhoneSession = { ...phoneSession, messages: [], transcripts: [] };
   const emptyPhoneMarkup = renderToStaticMarkup(React.createElement(Workspace, { visible: true, session: emptyPhoneSession, documents: [], connection: null, asrConnection: null, asrMode: 'aliyun', aiReady: true, preferences: defaultPreferences, onPreferences() {}, onUpdate: async () => true, onStatus: async () => true, onExit() {}, onModelSettings() {}, onExport() {} }));
   for (const label of ['手机浏览器中使用本页面', '允许手机麦克风', '快答会读取最近一条转写']) assert.ok(emptyPhoneMarkup.includes(label), `missing empty phone workspace guidance: ${label}`);

@@ -10,6 +10,8 @@ jobs:
   package:
     runs-on: windows-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: desktop
@@ -29,3 +31,16 @@ jobs:
           name: interview-pig-windows-x64
           path: desktop/out/Interview Pig-win32-x64/
           if-no-files-found: error
+      - name: Publish desktop download
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = node -p "require('./package.json').version"
+          $tag = "desktop-v$version"
+          gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { exit 0 }
+          $package = Get-Item -LiteralPath "out/make/zip/win32/x64/Interview Pig-win32-x64-$version.zip"
+          $download = Join-Path $env:RUNNER_TEMP 'interview-pig-windows-x64.zip'
+          Copy-Item -LiteralPath $package.FullName -Destination $download
+          gh release create $tag $download --target $env:GITHUB_SHA --latest --title "面试猪 Windows 客户端 v$version" --notes "Windows x64。下载 ZIP 并解压，运行 interview-pig.exe。"
