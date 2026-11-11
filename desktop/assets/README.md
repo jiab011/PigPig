@@ -1,0 +1,13 @@
+# PigPig icon assets
+
+Generated with the built-in `image_gen` tool using the user's supplied desktop-icon image as a style reference. The user requested a little pig in a similar style and the application name PigPig. No lettering is embedded in the artwork; Finder and the Dock supply the app name.
+
+The selected master is `pigpig.png` (1254 × 1254, transparent PNG). `pigpig.icns` and `pigpig.ico` are deterministic platform-format derivatives made with macOS `sips`, `iconutil`, and standard ICO encoding. The web favicon derivative is `public/pigpig-icon.png`.
+
+## Generation prompt
+
+Use case: stylized-concept. Asset type: production macOS desktop app icon for PigPig. Input image 1 is a STYLE REFERENCE ONLY: imitate its refined 3D toy-like character rendering, soft neutral studio lighting, ivory rounded-square app tile with a fine beveled rim and a faint grounding shadow. Replace the human subject with a single charming little pink pig, head and upper torso in a gentle three-quarter view, rounded snout, two clear pig ears, expressive dark eyes and a small friendly smile; the pig wears a simple matte charcoal jacket like the reference's dark outfit. Keep the pig instantly legible and recognizable at small Dock sizes. Center the character inside a softly raised off-white rounded-square tile, with balanced breathing room on every side. Use a square 1024 by 1024 composition. The tile occupies about 88 percent of the canvas, with truly transparent pixels around its rounded outer corners. Premium polished 3D render, smooth matte vinyl and soft porcelain-like surfaces, natural warm pink and cream colors, crisp clean silhouette. This should look like a finished desktop app icon, not a screenshot, product mockup, or design sheet. No human, no camera, no additional props, no lettering, no numbers, no watermark. Do not include DogSC or PigPig text inside or beneath the icon; the OS will supply the name.
+
+## Final refinement prompt
+
+Precise asset cleanup for a production desktop app icon. Keep the little pig portrait, expression, pink coloring, charcoal jacket, ivory tile, framing, and 3D style unchanged. Clean ONLY the transparent exterior and outer tile boundary: remove every detached white fleck, cloudy halo, grainy patch, stray pixel, and irregular white shape outside the rounded-square tile. In particular the top transparent margin must be completely clean, with no white blotches above the tile. The outside region must be genuinely fully transparent. Use a clean, smooth, antialiased rounded-square silhouette with at most a very tight subtle edge shadow. Do not introduce a second background rectangle. Preserve the polished pig portrait exactly. No text or labels. Square production app icon.
