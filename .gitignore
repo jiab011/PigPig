@@ -4,6 +4,8 @@
 /node_modules
 /desktop/node_modules/
 /desktop/out/
+/desktop/ui/
+/desktop/native/*.node
 /.pnp
 .pnp.*
 .yarn/*
