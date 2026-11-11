@@ -23,7 +23,22 @@ export type DesktopOverlaySnapshot = {
   transcription?: DesktopTranscription;
 };
 
-export type DesktopOverlayState = DesktopOverlaySnapshot & { protectedFromCapture: boolean };
+export type DesktopQuickBinding = { kind: 'key' | 'mouse' | 'media'; code: number; modifiers: number; label: string };
+export type DesktopInputControls = {
+  available: boolean;
+  permission: boolean;
+  running: boolean;
+  recording: boolean;
+  binding: DesktopQuickBinding;
+  globalScroll: boolean;
+};
+
+export type DesktopOverlayState = DesktopOverlaySnapshot & {
+  // Native window exclusion flag; remote meeting output is verified separately.
+  protectedFromCapture: boolean;
+  captureProtectionAvailable?: boolean;
+  inputControls?: DesktopInputControls;
+};
 
 declare global {
   interface Window {
@@ -35,12 +50,19 @@ declare global {
       onNotice: (listener: (message: string) => void) => () => void;
     };
     pigOverlay?: {
+      captureProtectionAvailable?: boolean;
       onState: (listener: (state: DesktopOverlayState) => void) => () => void;
       quickAnswer: (sessionId: string) => void;
       setTranscription?: (sessionId: string, enabled: boolean) => void;
       close: () => void;
       resize?: (width: number, height: number) => void;
       setProtection: (enabled: boolean) => void;
+      startHotkeyRecording?: () => void;
+      cancelHotkeyRecording?: () => void;
+      resetQuickShortcut?: () => void;
+      setGlobalScroll?: (enabled: boolean) => void;
+      requestInputAccess?: () => void;
+      openInputSettings?: () => void;
     };
   }
 }
@@ -57,17 +79,19 @@ export function splitDesktopAnswer(text: string) {
       continue;
     }
     if (fence) continue;
-    const heading = line.match(/^(#{1,3})\s+(.+)$/);
-    if (heading) headings.push({ index, level: heading[1].length, title: heading[2].trim() });
+    const heading = line.match(/^ {0,3}(#{1,6})\s+(.+)$/);
+    if (heading) headings.push({ index, level: heading[1].length, title: heading[2].trim().replace(/\s+#+$/, '') });
   }
-  const spoken = headings.find(heading => /^(简要回答|详细回答|口语版|brief answer|detailed answer|spoken answer)$/i.test(heading.title));
+  const contentEnd = headings.find(heading => /^(补充思路|practice notes)$/i.test(heading.title))?.index ?? lines.length;
+  const spoken = headings.find(heading => heading.index < contentEnd && /^(简要回答|详细回答|口语版|brief answer|detailed answer|spoken answer)$/i.test(heading.title));
   if (spoken) {
     const end = headings.find(heading => heading.index > spoken.index
-      && (heading.level <= spoken.level || /^(补充思路|practice notes)$/i.test(heading.title)))?.index ?? lines.length;
+      && heading.index < contentEnd && heading.level <= spoken.level)?.index ?? contentEnd;
     const preview = lines.slice(spoken.index + 1, end).join('\n').trim();
-    if (preview) return { preview, details: lines.slice(end).join('\n').trim() };
+    if (preview) return { preview, details: lines.slice(end, contentEnd).join('\n').trim() };
   }
-  const [first] = text.trim().split(/\r?\n\s*\r?\n/);
-  const preview = first.length <= 480 && !text.trimStart().startsWith('```') ? first : '';
-  return { preview: preview || text.trim(), details: preview && preview !== text.trim() ? text.trim().slice(preview.length).trim() : '' };
+  const content = lines.slice(0, contentEnd).join('\n').trim();
+  const [first] = content.split(/\r?\n\s*\r?\n/);
+  const preview = first.length <= 480 && !/^(?:```|~~~)/.test(content) ? first : '';
+  return { preview: preview || content, details: preview && preview !== content ? content.slice(preview.length).trim() : '' };
 }
