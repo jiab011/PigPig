@@ -1,0 +1,13 @@
+body { background: #101521; color: #e9eff9; font-size: 14px; }
+.connection-page { margin: 0 auto; max-width: 690px; padding: 26px 30px; }
+.connection-brand { color: #ffe17a; font-weight: 650; }
+.connection-page h1 { font-size: 24px; margin: 8px 0; }
+.connection-page p, .connection-page small { line-height: 1.7; color: #aebcd0; }
+.connection-page label { display: grid; gap: 8px; margin: 18px 0; }
+.connection-page :is(input, select) { width: 100%; padding: 10px 12px; border-radius: 7px; border: 1px solid #42516c; background: #171f30; color: #fff; }
+.connection-actions { display: flex; gap: 10px; margin: 20px 0; }
+.connection-actions button { background: #29354c; padding: 10px 14px; border-radius: 7px; }
+.connection-actions .primary { background: #ffe17a; color: #1e222b; }
+.connection-actions button:disabled { opacity: .55; }
+.connection-results { border: 1px solid #42516c; border-radius: 8px; padding: 0 14px; margin-bottom: 16px; }
+.connection-page [role="alert"] { color: #ffb7a5; }

@@ -1,0 +1,16 @@
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; width: 100%; height: 100%; background: transparent; }
+body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
+button, input, summary { font: inherit; }
+button { appearance: none; border: 0; background: none; color: inherit; cursor: pointer; }
+button:disabled { cursor: default; }
+button:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px solid #ffe17a; outline-offset: 2px; }
+summary::-webkit-details-marker { display: none; }
+.formatted-answer { line-height: 1.7; }
+.formatted-answer p { margin: 0 0 .65em; }
+.formatted-answer h3 { font-size: 1em; margin: .8em 0 .3em; }
+.formatted-answer code { font-family: ui-monospace, monospace; }
+.formatted-answer pre { overflow-x: auto; white-space: pre-wrap; padding: .7em; border: 1px solid transparent; border-radius: 6px; }
+.answer-paragraph-gap { height: .3em; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
