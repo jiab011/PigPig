@@ -47,7 +47,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   if (loading) return <div className="auth-screen"><Loader2 className="spin" aria-label="正在检查登录" /></div>;
   if (user) return <AccountContext.Provider value={{ user, signedOut: () => setUser(null) }}>{children}</AccountContext.Provider>;
   return <main className="auth-screen"><section className="auth-card">
-    <span className="auth-logo"><PiggyBank size={36} /></span><span className="auth-eyebrow">面试猪 · 你的面试准备伙伴</span>
+    <span className="auth-logo"><PiggyBank size={36} /></span><span className="auth-eyebrow">PigPig · 你的面试准备伙伴</span>
     <h1>欢迎回到工作空间</h1><p>登录后继续你的面试，简历与记录都在这里。</p>
     <form onSubmit={signIn} className="form-stack">
       <label>用户名<input required autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} maxLength={64} /></label>

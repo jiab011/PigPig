@@ -1,0 +1,38 @@
+name: Package macOS Desktop
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        arch: [arm64, x64]
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: .
+      - run: node --check main.mjs && node --check preload.cjs
+      - run: node ../scripts/check-desktop.mjs
+      - run: npm run make -- --platform darwin --arch ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: interview-pig-macos-${{ matrix.arch }}
+          path: desktop/out/make/zip/darwin/${{ matrix.arch }}/*.zip
+          if-no-files-found: error

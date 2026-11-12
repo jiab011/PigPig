@@ -25,11 +25,13 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
+      - run: npm ci
+        working-directory: .
       - run: npm run make
       - uses: actions/upload-artifact@v4
         with:
           name: interview-pig-windows-x64
-          path: desktop/out/Interview Pig-win32-x64/
+          path: desktop/out/PigPig-win32-x64/
           if-no-files-found: error
       - name: Publish desktop download
         if: github.ref == 'refs/heads/main'
@@ -40,7 +42,7 @@ jobs:
           $tag = "desktop-v$version"
           gh release view $tag --json tagName 2>$null
           if ($LASTEXITCODE -eq 0) { exit 0 }
-          $package = Get-Item -LiteralPath "out/make/zip/win32/x64/Interview Pig-win32-x64-$version.zip"
+          $package = Get-Item -LiteralPath "out/make/zip/win32/x64/PigPig-win32-x64-$version.zip"
           $download = Join-Path $env:RUNNER_TEMP 'interview-pig-windows-x64.zip'
           Copy-Item -LiteralPath $package.FullName -Destination $download
-          gh release create $tag $download --target $env:GITHUB_SHA --latest --title "面试猪 Windows 客户端 v$version" --notes "Windows x64。下载 ZIP 并解压，运行 interview-pig.exe。"
+          gh release create $tag $download --target $env:GITHUB_SHA --latest --title "PigPig Windows 客户端 v$version" --notes "Windows x64。下载 ZIP 并解压，运行 PigPig.exe。"

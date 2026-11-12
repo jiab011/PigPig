@@ -94,10 +94,14 @@ try {
     preview: '先给结论', details: '## 详细回答\n再给步骤',
   });
   assert.deepEqual(splitDesktopAnswer('## Detailed answer\nFirst I check the inputs.\n### Practice notes\nAdd a real example.'), {
-    preview: 'First I check the inputs.', details: '### Practice notes\nAdd a real example.',
+    preview: 'First I check the inputs.', details: '',
   });
   assert.deepEqual(splitDesktopAnswer('## 详细回答\n```text\n## 此行是代码\n```\n### 补充思路\n检查输入'), {
-    preview: '```text\n## 此行是代码\n```', details: '### 补充思路\n检查输入',
+    preview: '```text\n## 此行是代码\n```', details: '',
+  });
+  assert.deepEqual(splitDesktopAnswer('简短结论\n\n第二段解释\n  #### 补充思路 ###\n不要显示'), { preview: '简短结论', details: '第二段解释' });
+  assert.deepEqual(splitDesktopAnswer('## 简要回答\n先给结论\n## 详细回答\n~~~text\n### 补充思路\n这行属于代码\n~~~\n### 补充思路\n不要显示'), {
+    preview: '先给结论', details: '## 详细回答\n~~~text\n### 补充思路\n这行属于代码\n~~~',
   });
   assert.deepEqual(splitDesktopAnswer('旧记录第一段\r\n\r\n旧记录第二段'), { preview: '旧记录第一段', details: '旧记录第二段' });
   assert.equal(mergeTranscriptSegments(['请介绍一下', '你最有挑战的项目']), '请介绍一下你最有挑战的项目');
