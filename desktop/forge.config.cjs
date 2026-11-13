@@ -5,7 +5,7 @@ const { join } = require('node:path');
 
 module.exports = {
   packagerConfig: {
-    asar: { unpack: 'native/*.node' },
+    asar: { unpack: '**/*.node' },
     executableName: 'PigPig',
     icon: join(__dirname, 'assets', 'pigpig'),
     appBundleId: 'dev.interview-pig.desktop',
