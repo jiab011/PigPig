@@ -1,6 +1,6 @@
 import { Download } from 'lucide-react';
 
-const desktopDownload = 'https://github.com/ASTPoseidon/interview-pig/releases/latest';
+const desktopDownload = 'https://github.com/jiab011/PigPig/releases/latest';
 export const desktopDownloadDescription = '使用客户端可以在电脑面试时启用「悬浮窗」功能开启神隐';
 
 export function DesktopDownloadLink() {

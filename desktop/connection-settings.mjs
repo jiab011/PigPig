@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { request } from 'node:https';
 import { join } from 'node:path';
 
-export const defaultServiceOrigin = 'https://interview-pig.961114216.workers.dev';
+export const defaultServiceOrigin = 'https://39.106.168.163';
 export function normalizeServiceOrigin(value) {
   if (typeof value !== 'string' || value.length > 500) throw new Error('请输入有效的 HTTPS 服务地址。');
   let url;

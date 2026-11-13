@@ -24,6 +24,7 @@ const shortcuts = isMac ? ['Command+Alt+P', 'Control+Alt+P'] : ['Control+Alt+P']
 const overlayMinimum = { width: 320, height: 320 };
 const preload = fileURLToPath(new URL('./preload.cjs', import.meta.url));
 const documentation = new Set([
+  'https://github.com/jiab011/PigPig/releases/latest',
   'https://api-docs.deepseek.com/',
   'https://help.aliyun.com/zh/model-studio/qwen-asr-realtime-interaction-process',
 ]);

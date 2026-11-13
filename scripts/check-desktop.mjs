@@ -18,7 +18,7 @@ const source = readFileSync(entry, 'utf8')
   .replace(/^import .* from '\.\/input-controls.mjs';$/m, '')
   .replace(/^import .* from '\.\/connection-settings.mjs';$/m, '')
   .replaceAll('import.meta.url', JSON.stringify(entry.href));
-const origin = 'https://interview-pig.961114216.workers.dev';
+const origin = defaultServiceOrigin;
 
 async function boot({ platform = 'darwin', arch = 'arm64', version = '14.2', osRelease = '23.2.0' } = {}) {
   const state = { windows: [], sessions: new Map(), responses: [], osRequests: [], shortcuts: new Map(), errors: [], timers: new Map(), paths: {}, osAllowed: true, quit: false };
