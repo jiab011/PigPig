@@ -1,5 +1,5 @@
 const runtimeFiles = new Set(['main.mjs', 'package.json', 'preload.cjs', 'input-controls.mjs', 'connection-settings.mjs', 'ui', 'ui/overlay.html', 'ui/overlay.js', 'ui/overlay.css', 'ui/connection.html', 'ui/connection.js', 'ui/connection.css', 'native', 'native/mac-input.node']);
-const relativeName = file => file.replace(/^[/\\]/, '');
+const relativeName = file => file.replace(/^[/\\]/, '').replaceAll('\\', '/');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { join } = require('node:path');
 
