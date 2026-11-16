@@ -1,6 +1,6 @@
 # PigPig
 
-PigPig 是独立维护的中文 AI 面试准备应用，包含 macOS 桌面客户端、网页工作台和 Linux 服务端。
+PigPig 是独立维护的中文 AI 面试准备应用，包含 macOS / Windows 桌面客户端、网页工作台和 Linux 服务端。
 当前后台和 SQLite 数据库部署在自己的阿里云北京服务器，回答和实时语音使用自己的 DeepSeek 与阿里云百炼账号。
 
 ## 下载 macOS 客户端
@@ -20,6 +20,20 @@ PigPig 是独立维护的中文 AI 面试准备应用，包含 macOS 桌面客�
 账号由服务端管理员设置，安装包不包含管理员密码或模型 API Key。
 
 当前构建使用本地临时签名，尚未配置 Apple Developer ID 签名及公证。
+
+## 下载 Windows 客户端
+
+从同一个 [Releases 下载页](https://github.com/jiab011/PigPig/releases/latest) 下载
+`PigPig-windows-x64-0.1.3.zip`，完整解压后运行文件夹里的 `PigPig.exe`，无需安装 Node.js。
+请保留解压目录内的其他文件。对应校验文件为 `PigPig-windows-x64-0.1.3-SHA256SUMS.txt`。
+
+支持 Windows 10 2004（系统版本 19041）及更新版本、Windows 11，均为 x64。
+默认连接同一套独立后台，使用相同工作空间和登录账号。Windows 包目前未做 Authenticode 签名。
+
+可使用问答、系统音频与麦克风转写、悬浮窗、透明度调整和 Windows 悬浮窗捕获保护。
+按 `Ctrl + Alt + P` 显示悬浮窗，或点击工作台中的「悬浮窗」按钮。
+任意鼠标键录入和全局滚轮目前仅在 macOS 实现，Windows 不提供这两项；
+捕获保护的最终效果仍需在实际会议或浏览器共享的接收端确认。
 
 ## 功能
 
@@ -45,6 +59,17 @@ npm run make:mac --prefix desktop
 Apple Silicon 输出位于 `desktop/out/PigPig-darwin-arm64/PigPig.app`，ZIP 位于
 `desktop/out/make/zip/darwin/arm64/`。Intel 构建可使用 `npm run make:mac:intel --prefix desktop`，
 但只有经过相应设备验证的安装包才会发布到下载区。
+
+在 Windows 上使用 Node.js 24 构建：
+
+```powershell
+npm ci
+npm ci --prefix desktop
+npm run make:windows --prefix desktop
+```
+
+Windows 打包工作流在真实 Windows runner 上生成 x64 ZIP，检查 PE 可执行文件、
+运行文件清单及 Electron 界面，然后只向现有版本的发布页添加 Windows ZIP 和独立校验文件。
 
 ## 独立服务端
 

@@ -3,13 +3,17 @@ name: Package Windows Desktop
 on:
   workflow_dispatch:
 
+concurrency:
+  group: package-windows-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
 jobs:
   package:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: write
     defaults:
@@ -21,28 +25,51 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
-          cache-dependency-path: desktop/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
       - run: npm ci
       - run: npm ci
         working-directory: .
-      - run: npm run make
+      - name: Check desktop behavior and connection settings
+        run: |
+          node ../scripts/check-desktop.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop behavior checks failed' }
+          node ../scripts/check-connection-settings.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Connection settings checks failed' }
+      - run: npm run make:windows
+      - name: Check packaged executable and runtime files
+        run: node ../scripts/check-desktop-package.mjs out/PigPig-win32-x64 win32
+      - name: Check Electron renderers on Windows
+        run: |
+          foreach ($check in @('check-desktop-preload.mjs', 'check-desktop-connection-renderer.mjs', 'check-desktop-overlay-renderer.mjs')) {
+            node node_modules/electron/cli.js "../scripts/$check"
+            if ($LASTEXITCODE -ne 0) { throw "Electron check failed: $check" }
+          }
+      - name: Prepare Windows download and checksum
+        run: |
+          $version = node -p "require('./package.json').version"
+          $downloads = New-Item -ItemType Directory -Force -Path out/downloads
+          $name = "PigPig-windows-x64-$version.zip"
+          $download = Join-Path $downloads.FullName $name
+          Copy-Item -LiteralPath "out/make/zip/win32/x64/PigPig-win32-x64-$version.zip" -Destination $download
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $download).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $downloads.FullName "PigPig-windows-x64-$version-SHA256SUMS.txt"), "$hash  $name`n", [Text.UTF8Encoding]::new($false))
       - uses: actions/upload-artifact@v4
         with:
-          name: interview-pig-windows-x64
-          path: desktop/out/PigPig-win32-x64/
+          name: PigPig-windows-x64
+          path: desktop/out/downloads/*
           if-no-files-found: error
-      - name: Publish desktop download
+      - name: Add Windows download to the shared release
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = node -p "require('./package.json').version"
-          $tag = "desktop-v$version"
-          gh release view $tag --json tagName 2>$null
-          if ($LASTEXITCODE -eq 0) { exit 0 }
-          $package = Get-Item -LiteralPath "out/make/zip/win32/x64/PigPig-win32-x64-$version.zip"
-          $download = Join-Path $env:RUNNER_TEMP 'interview-pig-windows-x64.zip'
-          Copy-Item -LiteralPath $package.FullName -Destination $download
-          gh release create $tag $download --target $env:GITHUB_SHA --latest --title "PigPig Windows 客户端 v$version" --notes "Windows x64。下载 ZIP 并解压，运行 PigPig.exe。"
+          $tag = "v$version"
+          gh release view $tag --repo $env:GITHUB_REPOSITORY --json tagName
+          if ($LASTEXITCODE -ne 0) { throw "The shared release $tag must exist before publishing Windows assets" }
+          gh release upload $tag "out/downloads/PigPig-windows-x64-$version.zip" "out/downloads/PigPig-windows-x64-$version-SHA256SUMS.txt" --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Windows release upload failed' }
