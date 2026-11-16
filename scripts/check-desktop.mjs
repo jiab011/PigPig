@@ -122,7 +122,7 @@ const mac = await boot();
 assert.equal(mac.state.quit, false);
 assert.equal(mac.main.webContents.getURL(), origin);
 assert.equal(mac.state.appName, 'PigPig');
-assert.equal(mac.state.paths.userData, '/fixture-app-data/Interview Pig');
+assert.equal(mac.state.paths.userData, join('/fixture-app-data', 'Interview Pig'));
 assert.equal(mac.state.paths.sessionData, mac.state.paths.userData, 'renaming must preserve the existing browser partitions');
 let titlePrevented = false;
 mac.main.webContents.emit('page-title-updated', { preventDefault() { titlePrevented = true; } });
