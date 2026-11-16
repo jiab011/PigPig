@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, ipcMain } from 'electron';
 
-const temporary = mkdtempSync(join(tmpdir(), 'pig-local-connection-'));
+const temporary = process.env.PIGPIG_CHECK_PROFILE || mkdtempSync(join(tmpdir(), 'pig-local-connection-'));
 app.setPath('userData', temporary);
 const timeout = setTimeout(() => app.exit(2), 20000);
 app.on('will-quit', () => { clearTimeout(timeout); rmSync(temporary, { recursive: true, force: true }); });
@@ -46,8 +46,9 @@ async function run() {
     await evaluate('return true');
     assert.deepEqual(saved, { origin: 'https://example.com', mode: 'auto' });
     assert.deepEqual(requests, []);
-    window.destroy(); app.quit();
     console.log('PASS: local connection renderer, shared React runtime, isolated bridge, diagnostic result, save IPC, and no renderer network access.');
+    if (process.platform === 'win32') app.exit(0);
+    else { window.destroy(); app.quit(); }
   } catch (error) { console.error(error); window?.destroy(); app.exit(1); }
 }
 void run();

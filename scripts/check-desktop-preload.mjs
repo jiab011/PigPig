@@ -9,7 +9,7 @@ import { app, BrowserWindow, ipcMain } from 'electron';
 
 // Run with Electron, not Node. Use isolated local fixtures and fresh app data;
 // never touch a real interview, request audio, or contact the hosted service.
-const temporary = mkdtempSync(join(tmpdir(), 'pig-preload-check-'));
+const temporary = process.env.PIGPIG_CHECK_PROFILE || mkdtempSync(join(tmpdir(), 'pig-preload-check-'));
 app.setPath('userData', temporary);
 const fixture = `<!doctype html><html><head><meta charset="utf-8"><title>面试猪 · AI 面试工作台</title></head><body>
 <div class="auth-eyebrow">面试猪 · 你的面试准备伙伴</div>
@@ -148,8 +148,8 @@ async function checkPreload() {
     assert.equal(workspace.desktopBridgePresent, true);
     assert.equal(workspace.unchangedButton, true, 'the compatibility fix must be scoped to the overlay route');
     console.log('PASS: real sandboxed Electron preload, native Mac protection state, enable/disable clicks, React updates, quick-answer IPC, and route isolation.');
-    window.destroy();
-    app.quit();
+    if (process.platform === 'win32') app.exit(0); // The parent cleans up after process exit.
+    else { window.destroy(); app.quit(); }
   } catch (error) {
     console.error(error);
     app.exit(1);

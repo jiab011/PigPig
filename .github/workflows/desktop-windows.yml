@@ -43,11 +43,7 @@ jobs:
       - name: Check packaged executable and runtime files
         run: node ../scripts/check-desktop-package.mjs out/PigPig-win32-x64 win32
       - name: Check Electron renderers on Windows
-        run: |
-          foreach ($check in @('check-desktop-preload.mjs', 'check-desktop-connection-renderer.mjs', 'check-desktop-overlay-renderer.mjs')) {
-            node node_modules/electron/cli.js "../scripts/$check"
-            if ($LASTEXITCODE -ne 0) { throw "Electron check failed: $check" }
-          }
+        run: node ../scripts/check-windows-renderers.mjs
       - name: Prepare Windows download and checksum
         run: |
           $version = node -p "require('./package.json').version"

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, ipcMain } from 'electron';
 
-const temporary = mkdtempSync(join(tmpdir(), 'pig-local-overlay-'));
+const temporary = process.env.PIGPIG_CHECK_PROFILE || mkdtempSync(join(tmpdir(), 'pig-local-overlay-'));
 app.setPath('userData', temporary);
 const timeout = setTimeout(() => app.exit(2), 20000);
 app.on('will-quit', () => { clearTimeout(timeout); rmSync(temporary, { recursive: true, force: true }); });
@@ -71,8 +71,9 @@ async function run() {
     assert.equal(faded, true);
     const opacity = await evaluate(`return ['.desktop-overlay-body','.desktop-overlay-font-controls','.desktop-overlay-appearance > summary','.desktop-overlay-close'].map(selector => getComputedStyle(document.querySelector(selector)).opacity);`);
     assert.deepEqual(opacity, ['0.4', '0.4', '0.4', '0.4']);
-    window.destroy(); app.quit();
     console.log('PASS: local React overlay, no network, small yellow labels, white expanded answers, minimal header with matching opacity, native scroll, and shortcut settings IPC.');
+    if (process.platform === 'win32') app.exit(0);
+    else { window.destroy(); app.quit(); }
   } catch (error) { console.error(error); window?.destroy(); app.exit(1); }
 }
 void run();
