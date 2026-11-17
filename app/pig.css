@@ -101,3 +101,6 @@
 .trash-actions .secondary { min-height: 36px; padding: 6px 10px; font-size: 13px; }
 .room-photo-status { flex: 0 0 100%; color: #b9c8dc; font-size: 12px; line-height: 1.45; }
 .setting-model-note { color: #a6b7ce; font-size: 12px; padding: 10px 15px; }
+
+.room-audio-sources:has(> :only-child){grid-template-columns:minmax(0,1fr)}
+.room-audio-sources>.audio-tools:only-child{border-right:0}

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { ALargeSmall, AudioLines, Bot, Camera, ChevronDown, ExternalLink, Languages, Mic, PencilLine, Settings, X } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { defaultKeywords, type InterviewPreferences } from '@/lib/interview-preferences';
+import { type InterviewPreferences } from '@/lib/interview-preferences';
 
 type Props = {
   value: InterviewPreferences;
@@ -24,9 +24,6 @@ const sentencePauseOptions = [
 
 export default function InterviewSettings({ value, onChange, model, aiReady, mode, onModelSettings, inline }: Props) {
   const [open, setOpen] = useState(false);
-  const [editingKeywords, setEditingKeywords] = useState(false);
-  const [keywordText, setKeywordText] = useState('');
-  const voiceTriggerAvailable = mode !== 'phone' && mode !== 'mock';
   const update = <K extends keyof InterviewPreferences>(key: K, next: InterviewPreferences[K]) => onChange({ ...value, [key]: next });
   const toggle = (key: 'voiceTrigger' | 'translateQuestion' | 'translateAnswer' | 'followQuestion' | 'screenshotAuto' | 'multiScreenshot' | 'autoAnswer' | 'brief', title: string, description: string, Icon: typeof Mic) => (
     <div className="interview-setting-row">
@@ -41,10 +38,6 @@ export default function InterviewSettings({ value, onChange, model, aiReady, mod
     <details className="setting-details sentence-pause-details"><summary><AudioLines size={19} /><div><strong>分句停顿</strong><p>当前：{(value.sentencePauseMs / 1000).toFixed(1)} 秒，期间继续说话会自动合并</p></div><ChevronDown size={17} /></summary><div className="setting-inset sentence-pause-setting"><div className="sentence-pause-options" role="group" aria-label="分句停顿时间">{sentencePauseOptions.map(option=><button type="button" key={option.value} className={value.sentencePauseMs===option.value?'selected':''} aria-pressed={value.sentencePauseMs===option.value} onClick={()=>update('sentencePauseMs',option.value)}><strong>{option.label}</strong><span>{option.hint}</span></button>)}</div><p>说话中出现短暂停顿时继续等待并合并；停顿达到所选时间后，才作为一条完整消息提交。问题仍被拆开时请选择“稳健”。</p></div></details>
     <details className="setting-details"><summary><Bot size={19} /><div><strong>答题 AI 模型</strong><p>当前：{model}</p></div><ChevronDown size={17} /></summary><div className="setting-inset"><label>当前使用的模型<select value="current" aria-label="答题 AI 模型" onChange={e => { if(e.target.value === "configure") { setOpen(false); onModelSettings(); } }}><option value="current">{model}</option><option value="configure">配置其他模型…</option></select></label><button className="text-button" onClick={() => { setOpen(false); onModelSettings(); }}>配置 DeepSeek / 自定义模型 <ExternalLink size={14} /></button></div></details>
     {mode !== 'mock' && <div className="setting-section">
-      {voiceTriggerAvailable && toggle('voiceTrigger', '语音触发答题', '麦克风识别到你的关键词后，回答最近的面试官问题', Mic)}
-      {voiceTriggerAvailable && value.voiceTrigger && <div className="setting-inset keyword-editor"><div className="keyword-heading"><span>触发关键词</span><button className="text-button" onClick={() => { setKeywordText(value.keywords.join('\n')); setEditingKeywords(!editingKeywords); }}><PencilLine size={15} />自定义</button></div>
-        {editingKeywords ? <><label htmlFor="trigger-keywords">每行一个，最多 30 个</label><textarea id="trigger-keywords" rows={6} maxLength={1800} value={keywordText} onChange={e => setKeywordText(e.target.value)} /><div className="keyword-edit-actions"><button className="secondary" onClick={() => { update('keywords', [...defaultKeywords]); setEditingKeywords(false); }}>恢复默认</button><button className="primary" onClick={() => { update('keywords', [...new Set(keywordText.split('\n').map(s => s.trim().slice(0, 60)).filter(Boolean))].slice(0, 30)); setEditingKeywords(false); }}>保存关键词</button></div></> : <><p>中文关键词</p><div className="keyword-chips">{value.keywords.filter(k => /[\u4e00-\u9fff]/.test(k)).map(k => <span key={k}>{k}</span>)}</div><p>英文 / 其他关键词</p><div className="keyword-chips">{value.keywords.filter(k => !/[\u4e00-\u9fff]/.test(k)).map(k => <span key={k}>{k}</span>)}</div>{!value.keywords.length && <p>尚未设置关键词，请点击“自定义”添加。</p>}</>}
-      </div>}
       {toggle('autoAnswer', mode === 'phone' ? '通话成句后自动答题' : '面试官说完自动答题', mode === 'phone' ? '手机用同一麦克风收音，双方发言都可能触发' : '完整问题成句后约 1.3 秒生成回答', Mic)}
     </div>}
     {aiReady === false && <p className="setting-model-note">翻译和回答偏好会在配置 AI 模型后应用。当前可查看固定练习示例。</p>}

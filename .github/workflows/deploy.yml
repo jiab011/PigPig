@@ -30,6 +30,7 @@ jobs:
       - run: npm run lint
       - run: npx tsc --noEmit --incremental false
       - run: node scripts/check-interview.mjs
+      - run: node scripts/check-quick-answer.mjs
       - run: node scripts/check-asr-recovery.mjs
       - run: node scripts/check-audio-capture.mjs
       - run: node scripts/check-model-settings.mjs

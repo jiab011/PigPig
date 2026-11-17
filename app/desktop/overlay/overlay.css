@@ -1,4 +1,7 @@
-html:has(.desktop-overlay), body:has(.desktop-overlay) { background: transparent; }
+html:has(.desktop-overlay), body:has(.desktop-overlay) { background: transparent; overflow: hidden; }
+/* Keep scrolling available without OS scrollbars, including “always show” mode. */
+.desktop-overlay, .desktop-overlay * { scrollbar-width: none; }
+.desktop-overlay::-webkit-scrollbar, .desktop-overlay *::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 .desktop-overlay {
   --answer-font-size: 16px;
@@ -6,6 +9,9 @@ html:has(.desktop-overlay), body:has(.desktop-overlay) { background: transparent
   --overlay-text-opacity: 1;
   --overlay-border: rgb(70 88 118 / var(--overlay-background-opacity));
   height: 100dvh;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   background: rgb(11 17 32 / var(--overlay-background-opacity));
@@ -74,7 +80,7 @@ html:has(.desktop-overlay), body:has(.desktop-overlay) { background: transparent
 .desktop-overlay-appearance-panel input { grid-column: 1 / -1; width: 100%; accent-color: #ffd73e; }
 .desktop-overlay-appearance-panel output { color: #ffe17a; font-variant-numeric: tabular-nums; }
 .desktop-overlay-appearance-panel button { justify-self: start; color: #d7e0ef; }
-.desktop-overlay-body { overflow: auto; padding: 12px; overflow-wrap: anywhere; opacity: var(--overlay-text-opacity); }
+.desktop-overlay-body { min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 12px; overflow-wrap: anywhere; opacity: var(--overlay-text-opacity); }
 .desktop-overlay-question, .desktop-overlay-answer {
   border: 1px solid var(--overlay-border);
   border-radius: 10px;

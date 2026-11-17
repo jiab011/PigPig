@@ -83,14 +83,15 @@ export function splitDesktopAnswer(text: string) {
     if (heading) headings.push({ index, level: heading[1].length, title: heading[2].trim().replace(/\s+#+$/, '') });
   }
   const contentEnd = headings.find(heading => /^(补充思路|practice notes)$/i.test(heading.title))?.index ?? lines.length;
-  const spoken = headings.find(heading => heading.index < contentEnd && /^(简要回答|详细回答|口语版|brief answer|detailed answer|spoken answer)$/i.test(heading.title));
+  const spoken = headings.find(heading => heading.index < contentEnd && /^(简要回答|简略回答|详细回答|口语版|brief answer|detailed answer|spoken answer)$/i.test(heading.title));
   if (spoken) {
     const end = headings.find(heading => heading.index > spoken.index
       && heading.index < contentEnd && heading.level <= spoken.level)?.index ?? contentEnd;
     const preview = lines.slice(spoken.index + 1, end).join('\n').trim();
-    if (preview) return { preview, details: lines.slice(end, contentEnd).join('\n').trim() };
+    return { preview, details: lines.slice(end, contentEnd).join('\n').trim() };
   }
   const content = lines.slice(0, contentEnd).join('\n').trim();
+  if (/^#{1,6}(?:\s+[^\n]*)?$/.test(content)) return { preview: '', details: '' };
   const [first] = content.split(/\r?\n\s*\r?\n/);
   const preview = first.length <= 480 && !/^(?:```|~~~)/.test(content) ? first : '';
   return { preview: preview || content, details: preview && preview !== content ? content.slice(preview.length).trim() : '' };

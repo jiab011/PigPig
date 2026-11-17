@@ -18,7 +18,7 @@ function readAppearance(): Appearance {
     const saved = localStorage.getItem(appearanceKey);
     if (!saved) return defaults;
     const [background, text, font] = saved.split(',').map(Number);
-    if (background >= 0 && background <= 100 && text >= 25 && text <= 100) return { background, text, font: font >= 12 && font <= 40 ? font : defaults.font };
+    if (background >= 0 && background <= 100 && text >= 1 && text <= 100) return { background, text, font: font >= 12 && font <= 40 ? font : defaults.font };
   } catch {}
   return defaults;
 }
@@ -88,7 +88,7 @@ export default function DesktopOverlay() {
                 <input type="range" min="0" max="100" value={appearance.background} aria-label="背景不透明度" onChange={event => updateAppearance({ ...appearance, background: Number(event.target.value) })} />
               </label>
               <label>文字不透明度 <output>{appearance.text}%</output>
-                <input type="range" min="25" max="100" value={appearance.text} aria-label="文字不透明度" onChange={event => updateAppearance({ ...appearance, text: Number(event.target.value) })} />
+                <input type="range" min="1" max="100" value={appearance.text} aria-label="文字不透明度" onChange={event => updateAppearance({ ...appearance, text: Number(event.target.value) })} />
               </label>
               <button type="button" onClick={() => updateAppearance(defaults)}>恢复默认</button>
               {controls && <section className="desktop-overlay-input-settings" aria-label="全局控制">
@@ -117,7 +117,6 @@ export default function DesktopOverlay() {
       </div>
       {transcription && <section className="desktop-overlay-live" aria-label="实时转写预览">
         <CaptureLine label="面试官" source={transcription.system} />
-        <CaptureLine label="我" source={transcription.microphone} />
       </section>}
     </header>
     <div className="desktop-overlay-body">

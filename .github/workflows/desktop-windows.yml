@@ -2,6 +2,11 @@ name: Package Windows Desktop
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to receive Windows assets (empty uses client version)
+        required: false
+        type: string
 
 concurrency:
   group: package-windows-${{ github.ref }}
@@ -62,9 +67,11 @@ jobs:
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          PIGPIG_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           $version = node -p "require('./package.json').version"
-          $tag = "v$version"
+          $tag = if ($env:PIGPIG_RELEASE_TAG) { $env:PIGPIG_RELEASE_TAG } else { "v$version" }
+          if ($tag -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$') { throw 'Invalid release tag' }
           gh release view $tag --repo $env:GITHUB_REPOSITORY --json tagName
           if ($LASTEXITCODE -ne 0) { throw "The shared release $tag must exist before publishing Windows assets" }
           gh release upload $tag "out/downloads/PigPig-windows-x64-$version.zip" "out/downloads/PigPig-windows-x64-$version-SHA256SUMS.txt" --repo $env:GITHUB_REPOSITORY --clobber

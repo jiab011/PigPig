@@ -55,6 +55,8 @@ export async function POST(request: Request) {
     const body = parsed.data;
     const session = await findSession(owner, body.sessionId);
     if (!session) throw new HttpError('面试记录不存在。', 404);
+    const interviewerOnly = session.mode !== 'mock' && session.interviewMethod !== 'phone';
+    if (interviewerOnly && body.speaker === 'me') return originalTranscript(body.text, '电脑面试已停用本人麦克风识别');
 
     let customBase: string | undefined;
     if (body.connection) {
@@ -74,7 +76,7 @@ export async function POST(request: Request) {
       .join('\n')
       .slice(0, 2800);
     const recent = body.recent
-      .filter(item => item.correction !== 'pending')
+      .filter(item => item.correction !== 'pending' && (!interviewerOnly || item.speaker !== 'me'))
       .slice(-6)
       .map(item => `${item.speaker === 'me' ? '候选人' : item.speaker === 'interviewer' ? '面试官' : item.speaker === 'phone' ? '手机端面试对话（单麦克风）' : '手动输入'}：${item.text}`)
       .join('\n')
@@ -93,7 +95,7 @@ export async function POST(request: Request) {
       target_role: session.role,
       company: session.company || '未指定',
       coding_language: session.codingLanguage || '未指定',
-      interview_method: session.interviewMethod === 'phone' ? '手机面试，面试猪运行于手机，仅采集手机麦克风' : '电脑面试，系统音频与麦克风分轨',
+      interview_method: session.interviewMethod === 'phone' ? '手机面试，面试猪运行于手机，仅采集手机麦克风' : session.mode === 'mock' ? '模拟练习' : '电脑面试，仅识别面试官的系统音频',
       job_description: compact(session.jobDescription, 1800),
       documents: documentContext,
       recent_conversation: recent,

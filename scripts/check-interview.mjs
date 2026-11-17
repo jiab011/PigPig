@@ -16,6 +16,7 @@ await build({
       export { defaultPreferences, preferencesSchema, matchesVoiceTrigger, answerInstructions } from './lib/interview-preferences';
       export { TranscriptAccumulator, TranscriptDelivery, mergeTranscriptSegments } from './lib/transcript';
       export { splitDesktopAnswer } from './lib/desktop-overlay';
+      export { readAnswerResponse } from './lib/answer-stream';
       export { default as Workspace, latestVoiceQuestion } from './app/interview-workspace';
       export { default as Settings } from './app/interview-settings';`,
     resolveDir: root, loader: 'ts',
@@ -45,7 +46,7 @@ globalThis.__interviewTestEnv = {
     }) }),
   },
 };
-const { answerPost, refinePost, defaultPreferences, preferencesSchema, matchesVoiceTrigger, answerInstructions, TranscriptAccumulator, TranscriptDelivery, mergeTranscriptSegments, Workspace, latestVoiceQuestion, Settings, splitDesktopAnswer } = require(fileURLToPath(output));
+const { answerPost, refinePost, defaultPreferences, preferencesSchema, matchesVoiceTrigger, answerInstructions, TranscriptAccumulator, TranscriptDelivery, mergeTranscriptSegments, Workspace, latestVoiceQuestion, Settings, splitDesktopAnswer, readAnswerResponse } = require(fileURLToPath(output));
 const resumeId = randomUUID();
 const knowledgeId = randomUUID();
 const deletedId = randomUUID();
@@ -62,12 +63,14 @@ store('documents', { id: deletedId, name: '删除的知识资料', content: 'DEL
 store('documents', { id: knowledgeId, name: '其他工作区资料', content: 'OTHER-OWNER-29' }, 'other-owner');
 let upstream;
 let upstreamFailure;
+let streamFixture;
 let correctionResult = { text: '请介绍一下 React 的虚拟 DOM。', confidence: 'high', reason: '修正技术术语并补全断句' };
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, options) => {
   if (upstreamFailure) throw upstreamFailure;
   upstream = { url, options, body: JSON.parse(options.body) };
   const isCorrection = upstream.body.messages?.[0]?.content?.includes('实时面试语音转写纠错器');
+  if (upstream.body.stream && streamFixture) return streamFixture();
   return Response.json({ choices: [{ message: { content: isCorrection ? JSON.stringify(correctionResult) : '## 简要回答\n核心结论\n## 详细回答\n具体步骤' } }] });
 };
 function call(route, path, body) {
@@ -82,7 +85,7 @@ try {
   assert.equal(matchesVoiceTrigger('LET ME THINK...', defaultPreferences.keywords), true);
   assert.equal(matchesVoiceTrigger('我负责的是数据库设计', defaultPreferences.keywords), false);
   assert.equal(matchesVoiceTrigger('我想想', []), false);
-  assert.equal(preferencesSchema.parse({ fontSize: '大号', autoAnswer: true }).voiceTrigger, true, 'old preferences migrate with defaults');
+  assert.equal(preferencesSchema.parse({ fontSize: '大号', autoAnswer: true }).voiceTrigger, false, 'new captures do not enable removed microphone triggers');
   assert.equal(preferencesSchema.parse({ fontSize: '大号' }).sentencePauseMs, 1400, 'old preferences receive the safer sentence pause default');
   const migratedTranslations = preferencesSchema.parse({ translateQuestion: true, translateAnswer: true, translationLanguage: 'English' });
   assert.equal(migratedTranslations.questionTranslationLanguage, 'English');
@@ -93,6 +96,8 @@ try {
   assert.deepEqual(splitDesktopAnswer('## 简要回答\n先给结论\n## 详细回答\n再给步骤'), {
     preview: '先给结论', details: '## 详细回答\n再给步骤',
   });
+  assert.deepEqual(splitDesktopAnswer('## 简要回答\n'), { preview: '', details: '' }, 'a streamed heading does not flash as answer text');
+  assert.deepEqual(splitDesktopAnswer('## 简略'), { preview: '', details: '' });
   assert.deepEqual(splitDesktopAnswer('## Detailed answer\nFirst I check the inputs.\n### Practice notes\nAdd a real example.'), {
     preview: 'First I check the inputs.', details: '',
   });
@@ -137,7 +142,8 @@ try {
   assert.equal(response.status, 200);
   assert.equal(upstream.options.redirect, 'manual');
   const system = upstream.body.messages[0].content;
-  for (const text of ['Python', 'STAR 结构', '问题翻译', '答案翻译', 'English', '日本語', '跟随本次问题', '真实经历：完成检索项目', '面试官：如何优化查询？', '候选人：我做过数据库索引优化。']) assert.ok(system.includes(text), `missing prompt context: ${text}`);
+  for (const text of ['Python', 'STAR 结构', '问题翻译', '答案翻译', 'English', '日本語', '跟随本次问题', '真实经历：完成检索项目', '面试官：如何优化查询？']) assert.ok(system.includes(text), `missing prompt context: ${text}`);
+  assert.ok(!system.includes('候选人：我做过数据库索引优化。'), 'computer answers exclude candidate microphone transcripts');
   assert.match(system, /第一部分必须是“## 简要回答”/);
   assert.match(system, /详细回答也必须先给出完整、可直接口述的回答/);
   assert.match(system, /在简要回答和详细回答之后输出“## 问题翻译”/, 'translation must not displace the spoken answer');
@@ -179,7 +185,7 @@ try {
   assert.equal(upstream.body.temperature, 0);
   assert.match(upstream.body.messages[0].content, /不得添加原话没有表达的新事实/);
   const correctionContext = JSON.parse(upstream.body.messages[1].content);
-  for (const text of ['软件工程师', '真实经历：完成检索项目', '面试官：我们继续聊前端。', '候选人：好的。', '上一个问题', '请介绍下瑞艾克特的虚你 DOM']) assert.ok(JSON.stringify(correctionContext).includes(text), `missing correction context: ${text}`);
+  for (const text of ['软件工程师', '真实经历：完成检索项目', '面试官：我们继续聊前端。', '上一个问题', '请介绍下瑞艾克特的虚你 DOM']) assert.ok(JSON.stringify(correctionContext).includes(text), `missing correction context: ${text}`);
   assert.match(correctionContext.documents, /KBASE-37/);
   assert.doesNotMatch(correctionContext.documents, /UNLINKED-81|DELETED-17|OTHER-OWNER-29/);
   assert.equal(JSON.stringify(correctionContext).includes('上一个回答'), false, 'transcript cleanup does not resend long generated answers');
@@ -191,6 +197,47 @@ try {
   assert.equal(phoneCorrectionContext.interview_method, '手机面试，面试猪运行于手机，仅采集手机麦克风');
   assert.match(phoneCorrectionContext.current_speaker, /手机端面试对话中的当前说话人/);
   session.interviewMethod = 'computer';
+
+  // Hold the upstream open: the first answer must reach the UI before the
+  // model's final frame, including UTF-8 characters split across HTTP chunks.
+  let provider;
+  const encoder = new TextEncoder();
+  const delta = text => `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\r\n\r\n`;
+  streamFixture = () => new Response(new ReadableStream({ start(controller) { provider = controller; } }), { headers: { 'Content-Type': 'text/event-stream' } });
+  response = await request({ stream: true });
+  assert.match(response.headers.get('content-type'), /application\/x-ndjson/);
+  assert.equal(upstream.body.stream, true);
+  let first;
+  const firstReceived = new Promise(resolve => { first = resolve; });
+  const updates = [];
+  const consuming = readAnswerResponse(response, value => { updates.push(value); first(); });
+  void consuming.catch(() => {});
+  const initial = encoder.encode(delta('## 简要回答\n先给结论🌟'));
+  for (const byte of initial) provider.enqueue(Uint8Array.of(byte));
+  let firstTimer;
+  await Promise.race([firstReceived, new Promise((_, reject) => { firstTimer = setTimeout(() => reject(Error('First answer was buffered until model completion')), 2000); })]).finally(() => clearTimeout(firstTimer));
+  assert.equal(updates.at(-1).answer, '## 简要回答\n先给结论🌟');
+  provider.enqueue(encoder.encode(': keepalive\n\n' + delta('\n## 详细回答\n再给步骤') + 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'));
+  provider.close();
+  const streamed = await consuming;
+  assert.equal(streamed.answer, '## 简要回答\n先给结论🌟\n## 详细回答\n再给步骤');
+  assert.equal(streamed.source, 'AI · test-model');
+  assert.equal(upstream.options.signal.aborted, true, 'finished streams release their upstream controller');
+
+  streamFixture = () => new Response(new ReadableStream({ start(controller) { controller.enqueue(encoder.encode(delta('只有半段'))); controller.close(); } }), { headers: { 'Content-Type': 'text/event-stream' } });
+  response = await request({ stream: true });
+  await assert.rejects(readAnswerResponse(response, () => {}), /中断|尚未保存/, 'truncated streams cannot be persisted as completed answers');
+
+  streamFixture = () => new Response(new ReadableStream({ start(controller) { provider = controller; } }), { headers: { 'Content-Type': 'text/event-stream' } });
+  response = await request({ stream: true });
+  const reader = response.body.getReader();
+  await reader.read();
+  await reader.cancel();
+  assert.equal(upstream.options.signal.aborted, true, 'closing the client cancels model generation');
+  provider.close();
+  streamFixture = undefined;
+  response = await request({ stream: true });
+  assert.match((await readAnswerResponse(response, () => {})).answer, /核心结论/, 'JSON-only providers and older servers remain compatible');
 
   correctionResult = { text: '模型猜测的一整段新问题和答案', confidence: 'low', reason: '不可靠猜测' };
   response = await refine({ text: '声音太吵没听清' });
@@ -235,7 +282,8 @@ try {
   assert.equal(correction.text, '没有模型时保留原文');
 
   const settingsMarkup = renderToStaticMarkup(React.createElement(Settings, { inline: true, value: defaultPreferences, onChange() {}, model: 'deepseek-custom', onModelSettings() {} }));
-  for (const label of ['面试内容字号', '立即应用于问题、转写和答案', '分句停顿', '1.4 秒', '灵敏', '标准', '稳健', '语音触发答题', '答案语言跟随问题', '截屏自动答题', '多图截屏答题', '我想想', 'deepseek-custom']) assert.ok(settingsMarkup.includes(label));
+  for (const label of ['面试内容字号', '立即应用于问题、转写和答案', '分句停顿', '1.4 秒', '灵敏', '标准', '稳健', '答案语言跟随问题', '截屏自动答题', '多图截屏答题', 'deepseek-custom']) assert.ok(settingsMarkup.includes(label));
+  assert.ok(!settingsMarkup.includes('语音触发答题'), 'removed microphone triggering has no inactive settings');
   const phoneSettings = renderToStaticMarkup(React.createElement(Settings, { inline: true, mode: 'phone', value: defaultPreferences, onChange() {}, model: 'deepseek-custom', onModelSettings() {} }));
   assert.ok(phoneSettings.includes('双方发言都可能触发'));
   assert.ok(!phoneSettings.includes('语音触发答题'));
@@ -246,9 +294,10 @@ try {
   session.interviewMethod = 'computer';
   session.transcripts = [{ ...transcript('interviewer', '请介绍一下 React 的虚拟 DOM。'), originalText: '请介绍下瑞艾克特的虚你 DOM', correction: 'corrected', correctionNote: '修正技术术语' }];
   const workspaceMarkup = renderToStaticMarkup(React.createElement(Workspace, { visible: true, session, documents: [], connection: null, asrConnection: null, asrMode: null, aiReady: true, preferences: defaultPreferences, onPreferences() {}, onUpdate: async () => true, onStatus: async () => true, onExit() {}, onModelSettings() {}, onExport() {} }));
-  for (const label of ['系统音频 · 面试官', '麦克风 · 我', 'AI 会智能纠错', 'AI 已纠错', '查看原始识别', 'Ctrl + Enter', '上一条回答', '下一条回答', '上一个回答']) assert.ok(workspaceMarkup.includes(label));
+  for (const label of ['系统音频 · 面试官', '仅识别面试官', 'AI 已纠错', '查看原始识别', 'Ctrl + Enter', '上一条回答', '下一条回答', '上一个回答']) assert.ok(workspaceMarkup.includes(label));
   assert.equal(workspaceMarkup.includes('id="room-input"'), false, 'live interview does not render the manual question composer');
   assert.equal(workspaceMarkup.includes('突发情况或文字问题'), false, 'live interview does not reserve space for the old fallback prompt');
+  assert.ok(!workspaceMarkup.includes('麦克风 · 我'), 'computer interviews never render microphone capture');
   const largeWorkspaceMarkup = renderToStaticMarkup(React.createElement(Workspace, { visible: true, session, documents: [], connection: null, asrConnection: null, asrMode: null, aiReady: true, preferences: { ...defaultPreferences, fontSize: '大号' }, onPreferences() {}, onUpdate: async () => true, onStatus: async () => true, onExit() {}, onModelSettings() {}, onExport() {} }));
   for (const marker of ['data-font-size="大号"', '--answer-font-size:22px', '--transcript-font-size:19px', '--room-content-font-size:17px', '--room-meta-font-size:14px']) assert.ok(largeWorkspaceMarkup.includes(marker), `large font setting is not applied: ${marker}`);
   const phoneSession = { ...session, interviewMethod: 'phone', transcripts: [{ ...transcript('phone', '最近的手机面试问题'), correction: 'unchanged' }] };
