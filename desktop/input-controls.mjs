@@ -50,9 +50,6 @@ export class OverlayInputControls {
   }
   setActive(active, bounds = this.bounds) {
     this.active = active; this.bounds = bounds;
-    // AppKit applies presentation options while PigPig is the active app.
-    // Closing the overlay restores the previous system presentation state.
-    this.native?.setPresentation?.(active);
     if (!active) { this.recording = false; clearTimeout(this.timer); }
     this.refresh();
   }
@@ -76,5 +73,5 @@ export class OverlayInputControls {
   resetBinding() { this.cancelRecording(); this.binding = { ...defaultQuickBinding }; this.configure(); this.save(); this.onChange(); }
   setGlobalScroll(enabled) { this.globalScroll = enabled; this.save(); this.refresh(); }
   stop() { this.generation++; this.native?.stop(); this.running = false; this.starting = false; }
-  dispose() { clearTimeout(this.timer); this.active = false; this.recording = false; this.native?.setPresentation?.(false); this.stop(); }
+  dispose() { clearTimeout(this.timer); this.active = false; this.recording = false; this.stop(); }
 }

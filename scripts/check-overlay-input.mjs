@@ -8,6 +8,8 @@ const temporary = mkdtempSync(join(tmpdir(), 'pig-input-test-'));
 let allowed = false, eventCallback, starts = 0, stops = 0, answers = 0, permissionRequests = 0;
 const scrolls = [], configurations = [];
 const native = {
+  // Old native modules exposed this; activating an overlay must never call it.
+  setPresentation() { throw new Error('Global Dock/menu presentation must remain unchanged'); },
   hasPermission: () => allowed,
   requestPermission: () => { permissionRequests++; },
   start: callback => { starts++; eventCallback = callback; return true; },

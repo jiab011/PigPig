@@ -24,8 +24,6 @@ std::atomic<bool> stopping{false}, running{false};
 CFRunLoopRef loop = nullptr;
 CFMachPortRef tap = nullptr;
 napi_threadsafe_function callback = nullptr;
-NSApplicationPresentationOptions previousPresentation = NSApplicationPresentationDefault;
-bool presentationHidden = false;
 
 void Set(napi_env env, napi_value object, const char* name, const std::string& value) {
   napi_value string; napi_create_string_utf8(env, value.c_str(), value.size(), &string); napi_set_named_property(env, object, name, string);
@@ -179,19 +177,6 @@ void RunMonitor() {
 napi_value Boolean(napi_env env, bool value) { napi_value result; napi_get_boolean(env, value, &result); return result; }
 napi_value Permission(napi_env env, napi_callback_info) { return Boolean(env, CGPreflightListenEventAccess()); }
 napi_value Request(napi_env env, napi_callback_info) { return Boolean(env, CGRequestListenEventAccess()); }
-napi_value Presentation(napi_env env, napi_callback_info info) {
-  size_t argc = 1; napi_value args[1]; bool enabled = false;
-  napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  if (!argc || napi_get_value_bool(env, args[0], &enabled) != napi_ok || !NSApp) return Boolean(env, false);
-  @try {
-    if (enabled && !presentationHidden) {
-      previousPresentation = NSApp.presentationOptions;
-      NSApp.presentationOptions = NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar;
-    } else if (!enabled && presentationHidden) NSApp.presentationOptions = previousPresentation;
-    presentationHidden = enabled;
-    return Boolean(env, true);
-  } @catch (NSException*) { return Boolean(env, false); }
-}
 napi_value Start(napi_env env, napi_callback_info info) {
   if (running) return Boolean(env, true);
   StopMonitor();
@@ -234,7 +219,6 @@ NAPI_MODULE_INIT() {
   napi_property_descriptor properties[] = {
     {"hasPermission",nullptr,Permission,nullptr,nullptr,nullptr,napi_default,nullptr}, {"requestPermission",nullptr,Request,nullptr,nullptr,nullptr,napi_default,nullptr},
     {"start",nullptr,Start,nullptr,nullptr,nullptr,napi_default,nullptr}, {"stop",nullptr,Stop,nullptr,nullptr,nullptr,napi_default,nullptr}, {"configure",nullptr,Configure,nullptr,nullptr,nullptr,napi_default,nullptr}
-    , {"setPresentation",nullptr,Presentation,nullptr,nullptr,nullptr,napi_default,nullptr}
   };
   napi_define_properties(env, exports, sizeof(properties)/sizeof(properties[0]), properties); napi_add_env_cleanup_hook(env, Cleanup, nullptr); return exports;
 }

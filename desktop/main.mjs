@@ -285,6 +285,7 @@ function registerBridge() {
     applyOverlayProtection(overlay, protectedFromCapture);
     overlayReady = true;
     inputControls?.setActive(true, overlay.getBounds());
+    // Hide only PigPig's icon; leave the system Dock and menu bar alone.
     if (isMac) app.dock?.hide();
     publishOverlay();
     overlay.showInactive();

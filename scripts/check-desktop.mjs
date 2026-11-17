@@ -21,8 +21,9 @@ const source = readFileSync(entry, 'utf8')
 const origin = defaultServiceOrigin;
 
 async function boot({ platform = 'darwin', arch = 'arm64', version = '14.2', osRelease = '23.2.0' } = {}) {
-  const state = { windows: [], sessions: new Map(), responses: [], osRequests: [], shortcuts: new Map(), errors: [], timers: new Map(), paths: {}, osAllowed: true, quit: false };
+  const state = { windows: [], sessions: new Map(), responses: [], osRequests: [], shortcuts: new Map(), errors: [], timers: new Map(), paths: {}, osAllowed: true, quit: false, dockIconVisible: true };
   const app = Object.assign(new EventEmitter(), {
+    dock: platform === 'darwin' ? { hide() { state.dockIconVisible = false; }, async show() { state.dockIconVisible = true; } } : undefined,
     isPackaged: true, requestSingleInstanceLock: () => true,
     whenReady: () => Promise.resolve(), isReady: () => true,
     quit: () => { state.quit = true; },
@@ -171,6 +172,7 @@ assert.match(overlay.webContents.getURL(), /^file:.*\/ui\/overlay\.html$/);
 assert.equal(overlay.options.webPreferences.additionalArguments[0], '--pigpig-overlay');
 mac.ipc.emit('pig:overlay:ready', eventFor(overlay));
 assert.equal(overlay.shown, true);
+assert.equal(mac.state.dockIconVisible, false, 'opening hides only the PigPig Dock icon');
 assert.equal(overlay.webContents.sent.at(-1)[1].captureProtectionAvailable, true);
 assert.equal(overlay.webContents.sent.at(-1)[1].protectedFromCapture, false);
 assert.equal(overlay.protectedWhenShown, false, 'initialize the native flag before showing the window');
@@ -184,6 +186,7 @@ assert.equal(latest.protectedFromCapture, true);
 assert.equal(latest.notice, '', 'capture caveats must not occupy the floating answer area');
 assert.equal(overlay.protected, true, 'Mac clicks must actually set the native window exclusion flag');
 assert.equal(mac.main.protected, undefined, 'the protection button must not affect the workbench');
+assert.equal(mac.state.dockIconVisible, false, 'capture protection preserves PigPig icon visibility');
 mac.ipc.emit('pig:room:publish', eventFor(mac.main), { ...snapshot, notice: '转写正在恢复', captureProtectionAvailable: false, protectedFromCapture: false });
 const updated = overlay.webContents.sent.at(-1)[1];
 assert.equal(updated.captureProtectionAvailable, true, 'web snapshots cannot override native capabilities');
@@ -220,6 +223,7 @@ overlay.protectionIgnored = false;
 mac.ipc.emit('pig:overlay:protect', eventFor(overlay), true);
 assert.doesNotMatch(overlay.webContents.sent.at(-1)[1].notice, /系统未能开启/);
 mac.ipc.emit('pig:overlay:close', eventFor(overlay));
+assert.equal(mac.state.dockIconVisible, true, 'closing the overlay restores the PigPig Dock icon');
 assert.equal(mac.state.input.active, false, 'closing the overlay stops the global input scope');
 mac.shortcuts.get('Command+Alt+P')();
 const reopened = mac.windows.at(-1);

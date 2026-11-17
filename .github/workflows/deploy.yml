@@ -37,6 +37,7 @@ jobs:
       - run: node scripts/check-project-configuration.mjs
       - run: node scripts/check-connection-settings.mjs
       - run: node scripts/check-desktop.mjs
+      - run: node scripts/check-overlay-input.mjs
       - run: npm run selfhost:build
       - run: node scripts/check-asr-relay.mjs
       - run: node scripts/check-selfhost.mjs
