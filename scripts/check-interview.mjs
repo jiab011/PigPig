@@ -138,41 +138,59 @@ try {
   assert.deepEqual(received.slice(-2), [firstFragment.text, secondFragment.text], 'a stalled correction delivers raw text and releases later fragments');
 
   const preferences = { ...defaultPreferences, answerLength: '详细', answerStyle: 'STAR 结构', followQuestion: true, translateQuestion: true, translateAnswer: true, questionTranslationLanguage: 'English', answerTranslationLanguage: '日本語' };
-  let response = await request({ preferences, transcripts: [transcript('interviewer', '如何优化查询？'), transcript('me', '我做过数据库索引优化。')] });
+  let response = await request({ question: '请解释 HTTP 1.1 和 HTTP 2 的核心区别是什么？', preferences, transcripts: [transcript('interviewer', '如何优化查询？'), transcript('me', '我做过数据库索引优化。')] });
   assert.equal(response.status, 200);
   assert.equal(upstream.options.redirect, 'manual');
-  const system = upstream.body.messages[0].content;
-  for (const text of ['Python', 'STAR 结构', '问题翻译', '答案翻译', 'English', '日本語', '跟随本次问题', '真实经历：完成检索项目', '面试官：如何优化查询？']) assert.ok(system.includes(text), `missing prompt context: ${text}`);
-  assert.ok(!system.includes('候选人：我做过数据库索引优化。'), 'computer answers exclude candidate microphone transcripts');
-  assert.match(system, /第一部分必须是“## 简要回答”/);
-  assert.match(system, /详细回答也必须先给出完整、可直接口述的回答/);
-  assert.match(system, /在简要回答和详细回答之后输出“## 问题翻译”/, 'translation must not displace the spoken answer');
-  assert.match(system, /没有依据时不编造顺畅、卡顿、识别错误、被打断的次数或感受/, 'experience feedback must remain grounded');
+  assert.equal(upstream.body.messages.length, 3, 'new prompt uses [fixed system, session system, user]');
+  const fixedSystem = upstream.body.messages[0].content;
+  const sessionSystem = upstream.body.messages[1].content;
+  const userPrompt = upstream.body.messages[2].content;
+  const allSystem = `${fixedSystem}\n${sessionSystem}`;
+  for (const text of ['Python', 'STAR 结构', '问题翻译', '答案翻译', 'English', '日本語', '跟随本次问题', '真实经历：完成检索项目']) assert.ok(sessionSystem.includes(text), `missing session prompt context: ${text}`);
+  assert.ok(!allSystem.includes('候选人：我做过数据库索引优化。') && !userPrompt.includes('候选人：我做过数据库索引优化。'), 'computer answers exclude candidate microphone transcripts');
+  assert.match(sessionSystem, /第一部分必须是“## 简要回答”/);
+  assert.match(fixedSystem, /第一人称“我”/);
+  assert.match(sessionSystem, /在简要回答和详细回答之后输出“## 问题翻译”/, 'translation must not displace the spoken answer');
+  assert.match(allSystem, /没有依据时不编造顺畅、卡顿、识别错误/, 'experience feedback must remain grounded');
   const detailedOnly = answerInstructions({ ...defaultPreferences, brief: false, answerLength: '精简' }, 'English');
   assert.match(detailedOnly, /第一部分必须是“## 详细回答”，不要额外给简要回答/);
   assert.match(detailedOnly, /答案使用English/);
-  assert.match(detailedOnly, /约 150 字/);
-  assert.deepEqual(upstream.body.messages.slice(1, 3), [{ role: 'user', content: '上一个问题' }, { role: 'assistant', content: '上一个回答' }]);
-  assert.match(system, /检索项目笔记/);
-  assert.match(system, /KBASE-37/);
-  assert.doesNotMatch(system, /UNLINKED-81|DELETED-17|OTHER-OWNER-29/);
+  assert.match(detailedOnly, /约 120 字/);
+  assert.ok(!userPrompt.includes('<承接上一题>'), 'non-follow-up technical question does not inject previous turn');
+  assert.doesNotMatch(userPrompt, /KBASE-37/, 'generic technical question does not drag in unrelated project notes');
+
+  // Project-specific question retrieves linked knowledge & excludes unlinked/deleted/other-owner docs
+  response = await request({ question: '能详细讲讲你负责的检索项目基准吗？' });
+  assert.equal(response.status, 200);
+  const projectUser = upstream.body.messages[2].content;
+  assert.match(projectUser, /检索项目笔记/);
+  assert.match(projectUser, /KBASE-37/);
+  assert.doesNotMatch(`${upstream.body.messages[1].content}\n${projectUser}`, /UNLINKED-81|DELETED-17|OTHER-OWNER-29/);
+
+  // Follow-up question carries only the previous turn summary inside <承接上一题> (not multi-turn messages)
+  response = await request({ question: '具体说说为什么这么做？' });
+  assert.equal(response.status, 200);
+  assert.equal(upstream.body.messages.length, 3);
+  assert.match(upstream.body.messages[2].content, /<承接上一题>[\s\S]*上一个问题[\s\S]*上一个回答[\s\S]*<\/承接上一题>/);
 
   const otherSession = { ...session, id: randomUUID(), resumeId: '', knowledgeIds: [], messages: [], transcripts: [] };
   store('sessions', otherSession);
   response = await request({ sessionId: otherSession.id });
   assert.equal(response.status, 200);
-  assert.doesNotMatch(upstream.body.messages[0].content, /KBASE-37|UNLINKED-81|真实经历：完成检索项目/);
-  assert.match(upstream.body.messages[0].content, /表达风格为自然口语/, 'an omitted preferences object still receives nested defaults');
-  assert.equal(upstream.body.messages.length, 2, 'other sessions do not inherit this session’s answer history');
+  assert.doesNotMatch(`${upstream.body.messages[1].content}\n${upstream.body.messages[2].content}`, /KBASE-37|UNLINKED-81|真实经历：完成检索项目/);
+  assert.match(upstream.body.messages[1].content, /表达风格为自然口语/, 'an omitted preferences object still receives nested defaults');
+  assert.equal(upstream.body.messages.length, 3, 'other sessions keep clean 3-message structure without inherited history');
+  assert.doesNotMatch(upstream.body.messages[2].content, /上一个问题|上一个回答/);
 
   response = await request({ action: 'feedback', question: '我的回答：我负责检索项目。' });
   assert.equal(response.status, 200);
-  assert.match(upstream.body.messages[0].content, /详细回答先给出完整改写示例，再用“### 改进建议”给出具体反馈和一条追问/);
+  assert.match(upstream.body.messages[1].content, /详细回答先给出完整改写示例，再用“### 改进建议”给出具体反馈和一条追问/);
 
   session.interviewMethod = 'phone';
   response = await request({ question: '最近的一条手机通话', transcripts: phoneQuestions });
   assert.equal(response.status, 200);
-  for (const text of ['手机面试（面试猪运行于手机，仅采集手机麦克风中的对话）', '手机端面试对话（单麦克风）：最近的一条手机通话']) assert.ok(upstream.body.messages[0].content.includes(text), `missing phone interview context: ${text}`);
+  assert.ok(upstream.body.messages[1].content.includes('手机面试（面试猪运行于手机，仅采集手机麦克风中的对话）'), 'missing phone interview method');
+  assert.ok(upstream.body.messages[2].content.includes('手机端面试对话（单麦克风）：最近的一条手机通话'), 'missing phone transcript context');
   session.interviewMethod = 'computer';
 
   response = await refine({ recent: [transcript('interviewer', '我们继续聊前端。'), transcript('me', '好的。')] });
@@ -260,8 +278,8 @@ try {
   const content = upstream.body.messages.at(-1).content;
   assert.equal(content.filter(part => part.type === 'image_url').length, 4);
   assert.match(content[0].text, /说明空间复杂度/);
-  assert.match(upstream.body.messages[0].content, /以本次图片中的题目为准/);
-  assert.match(upstream.body.messages[0].content, /近期语音转写只作为背景/);
+  assert.match(content[0].text, /以本次图片中的题目为准/);
+  assert.match(content[0].text, /近期语音转写只作为背景/);
   assert.equal((await request({ images: [image, image, image, image, image] })).status, 400);
   assert.equal((await request({ transcripts: [transcript('unknown', '文字')] })).status, 400);
   session.status = 'complete';

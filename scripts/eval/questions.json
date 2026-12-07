@@ -1,0 +1,264 @@
+[
+  {
+    "id": "q01",
+    "expectedType": "self_intro",
+    "question": "你好，先花一两分钟简单做个自我介绍吧。",
+    "expectsPersonalExp": true,
+    "notes": "标准自我介绍"
+  },
+  {
+    "id": "q02",
+    "expectedType": "self_intro",
+    "question": "能先介绍一下你自己和过往的主要经历吗？",
+    "expectsPersonalExp": true,
+    "notes": "变体自我介绍"
+  },
+  {
+    "id": "q03",
+    "expectedType": "project_deep",
+    "question": "我看你简历里写了个星盾限流网关，能详细讲讲你在里面亲手做了什么吗？",
+    "expectsPersonalExp": true,
+    "notes": "项目深挖，含真实指标"
+  },
+  {
+    "id": "q04",
+    "expectedType": "project_deep",
+    "question": "你在硕士课题里亲手做了哪一步？最终预测误差下降了多少？",
+    "expectsPersonalExp": true,
+    "missingMetric": true,
+    "notes": "缺量化数据测试：不得出现‘材料里没有’，应用【补充：…】"
+  },
+  {
+    "id": "q05",
+    "expectedType": "project_deep",
+    "question": "你那个 DocMind 知识库项目上线后，工单排查时间具体缩短了多少？周活有多少人？",
+    "expectsPersonalExp": true,
+    "missingMetric": true,
+    "notes": "缺量化数据测试2"
+  },
+  {
+    "id": "q06",
+    "expectedType": "project_deep",
+    "question": "讲一下你排查 Redis 大 Key 那次线上问题，当时怎么定位并解决的？",
+    "expectsPersonalExp": true,
+    "notes": "项目故障深挖"
+  },
+  {
+    "id": "q07",
+    "expectedType": "project_deep",
+    "question": "那你当时为什么选滑动窗口加令牌桶，而不是直接用 Nginx 自带限流？",
+    "expectsPersonalExp": true,
+    "isFollowUp": true,
+    "previousQA": [
+      {
+        "question": "我看你简历里写了个星盾限流网关，能详细讲讲你在里面亲手做了什么吗？",
+        "answer": "## 简要回答\n我主要负责星盾网关的分布式限流和 Kafka 异步削峰，把峰值承载提到了 1.2 万 QPS，核心 P99 延迟从 480ms 降到 65ms。\n## 详细回答\n当时开放平台突发流量经常打满订单库。我先用 Go 加 Redis Lua 做了滑动窗口和令牌桶混合限流，按租户和接口动态下发阈值；再把审计日志和回调拆到 Kafka 异步消费。"
+      }
+    ],
+    "notes": "追问链：承接上一题限流网关"
+  },
+  {
+    "id": "q08",
+    "expectedType": "project_deep",
+    "question": "具体说说，你们分片成 64 个桶之后，热点数据倾斜怎么处理的？",
+    "expectsPersonalExp": true,
+    "isFollowUp": true,
+    "previousQA": [
+      {
+        "question": "讲一下你排查 Redis 大 Key 那次线上问题，当时怎么定位并解决的？",
+        "answer": "## 简要回答\n当时一个黑名单 Hash 存了 40 万条记录导致单分片阻塞，我把它按前缀拆成 64 个桶并加了本地 LRU 缓存。\n## 详细回答\n我们排查发现集群单分片延迟抖动，定位到黑名单大 Key 的 HGETALL 阻塞了单线程，拆成 64 分片后配合 10 秒本地缓存稳住了。"
+      }
+    ],
+    "notes": "追问链：展开技术细节"
+  },
+  {
+    "id": "q09",
+    "expectedType": "behavioral",
+    "question": "你在做项目过程中，有没有和产品经理或者同事意见不一致的时候？你是怎么处理的？",
+    "expectsPersonalExp": true,
+    "notes": "行为题：团队冲突（DocMind 简历里有线索）"
+  },
+  {
+    "id": "q10",
+    "expectedType": "behavioral",
+    "question": "讲一件你工作或者学习中遇到的比较大的失败或挫折，你从中学到了什么？",
+    "expectsPersonalExp": true,
+    "notes": "行为题：失败经历"
+  },
+  {
+    "id": "q11",
+    "expectedType": "behavioral",
+    "question": "如果线上突然出故障、压力特别大，而需求又要赶着上线，你一般怎么协调？",
+    "expectsPersonalExp": false,
+    "notes": "行为/抗压题"
+  },
+  {
+    "id": "q12",
+    "expectedType": "technical",
+    "question": "瑞迪斯为什么这么快啊，还有它单线程不会卡吗？",
+    "expectsPersonalExp": false,
+    "asrNoise": true,
+    "notes": "纯技术题 + ASR 噪声（瑞迪斯->Redis），不硬扯简历"
+  },
+  {
+    "id": "q13",
+    "expectedType": "technical",
+    "question": "你讲一下麦塞扣的聚簇索引和非聚簇索引的区别，什么情况下会发生回表？",
+    "expectsPersonalExp": false,
+    "asrNoise": true,
+    "notes": "技术题 + ASR 噪声（麦塞扣->MySQL）"
+  },
+  {
+    "id": "q14",
+    "expectedType": "technical",
+    "question": "卡夫卡怎么保证消息不丢失、不重复消费？",
+    "expectsPersonalExp": false,
+    "asrNoise": true,
+    "notes": "技术题 + ASR 噪声（卡夫卡->Kafka）"
+  },
+  {
+    "id": "q15",
+    "expectedType": "technical",
+    "question": "HTTP 1.1、HTTP 2 和 HTTP 3 核心区别是什么？",
+    "expectsPersonalExp": false,
+    "previousQA": [
+      {
+        "question": "讲一下你排查 Redis 大 Key 那次线上问题",
+        "answer": "## 简要回答\n我把 40 万条黑名单拆成 64 个桶解决了 Redis 阻塞。\n## 详细回答\n在星盾网关里，黑名单大 Key 阻塞了单线程……"
+      }
+    ],
+    "notes": "纯技术题 + 无关历史问答：绝不能串题提到星盾/Redis"
+  },
+  {
+    "id": "q16",
+    "expectedType": "technical",
+    "question": "那个维优和瑞艾克特在响应式更新原理上有什么核心区别？",
+    "expectsPersonalExp": false,
+    "asrNoise": true,
+    "notes": "前端技术题 + ASR 噪声（维优->Vue，瑞艾克特->React）"
+  },
+  {
+    "id": "q17",
+    "expectedType": "technical",
+    "question": "Node.js 的事件循环机制是怎么工作的？微任务和宏任务执行顺序是什么？",
+    "expectsPersonalExp": false,
+    "notes": "纯技术题，不硬扯简历"
+  },
+  {
+    "id": "q18",
+    "expectedType": "technical",
+    "question": "缓存穿透、缓存击穿和缓存雪崩分别是什么，实际怎么防？",
+    "expectsPersonalExp": false,
+    "transcripts": [
+      { "speaker": "interviewer", "text": "那我们聊一下缓存吧，", "offsetSec": -4 },
+      { "speaker": "interviewer", "text": "缓存穿透、缓存击穿和缓存雪崩分别是什么，", "offsetSec": -2 },
+      { "speaker": "interviewer", "text": "实际业务里一般怎么防？", "offsetSec": 0 }
+    ],
+    "notes": "碎句合并测试（3段间隔<8s）"
+  },
+  {
+    "id": "q19",
+    "expectedType": "technical",
+    "question": "Go 语言的 GMP 调度模型能简单讲讲吗？",
+    "expectsPersonalExp": false,
+    "notes": "纯技术题，不硬扯项目"
+  },
+  {
+    "id": "q20",
+    "expectedType": "technical",
+    "question": "那如果遇到慢查询，排查步骤一般是什么？",
+    "expectsPersonalExp": false,
+    "isFollowUp": true,
+    "previousQA": [
+      {
+        "question": "你讲一下 MySQL 的聚簇索引和非聚簇索引的区别",
+        "answer": "## 简要回答\n聚簇索引叶子节点存整行数据，二级索引存主键值，查非覆盖字段就要回表。\n## 详细回答\nInnoDB 主键就是聚簇索引，二级索引查到主键后再回主键树查整行。"
+      }
+    ],
+    "notes": "技术追问"
+  },
+  {
+    "id": "q21",
+    "expectedType": "system_design",
+    "question": "如果让你设计一个高并发的短链接服务，你会怎么设计？",
+    "expectsPersonalExp": false,
+    "notes": "系统设计题，不硬扯简历项目"
+  },
+  {
+    "id": "q22",
+    "expectedType": "system_design",
+    "question": "设计一个支持十万级并发的抢券系统，核心难点和架构方案是什么？",
+    "expectsPersonalExp": false,
+    "notes": "高并发系统设计题"
+  },
+  {
+    "id": "q23",
+    "expectedType": "system_design",
+    "question": "如果要给企业内部设计一个低延迟的 RAG 问答系统，架构上你怎么考虑？",
+    "expectsPersonalExp": false,
+    "notes": "与知识库强相关的设计题（允许轻引用）"
+  },
+  {
+    "id": "q24",
+    "expectedType": "coding",
+    "question": "写一道算法题：请用 TypeScript 实现一个 LRU 缓存，要求 get 和 put 都是 O(1) 时间复杂度。",
+    "expectsPersonalExp": false,
+    "notes": "编程题：需要代码 + 复杂度 + 边界"
+  },
+  {
+    "id": "q25",
+    "expectedType": "coding",
+    "question": "手写代码实现一个带最大并发数限制的异步任务调度器，说说思路和复杂度。",
+    "expectsPersonalExp": false,
+    "notes": "工程编程题"
+  },
+  {
+    "id": "q26",
+    "expectedType": "motivation",
+    "question": "你为什么想看新的机会，又为什么对我们星辰云科技这个岗位感兴趣？",
+    "expectsPersonalExp": true,
+    "notes": "动机题：结合画像与 JD"
+  },
+  {
+    "id": "q27",
+    "expectedType": "motivation",
+    "question": "你觉得自己最大的优点和缺点分别是什么？未来两三年的职业规划呢？",
+    "expectsPersonalExp": true,
+    "notes": "优缺点 + 职业规划"
+  },
+  {
+    "id": "q28",
+    "expectedType": "opinion",
+    "question": "你怎么看现在大模型和 AI 编程工具对后端工程师的影响？",
+    "expectsPersonalExp": false,
+    "notes": "观点题：先表态再理由，不硬扯简历"
+  },
+  {
+    "id": "q29",
+    "expectedType": "opinion",
+    "question": "你觉得在团队里，代码质量和业务交付速度发生冲突时应该怎么权衡？",
+    "expectsPersonalExp": false,
+    "notes": "职场观点题：不硬扯简历"
+  },
+  {
+    "id": "q30",
+    "expectedType": "reverse_q",
+    "question": "我这边问题差不多了，你有什么问题想问我的吗？",
+    "expectsPersonalExp": false,
+    "notes": "反问环节：给 3 个高质量反问"
+  },
+  {
+    "id": "q31",
+    "expectedType": "closing",
+    "question": "好的，今天面试就到这里，感谢你的时间。顺便能评价一下今天这场面试的体验吗？",
+    "expectsPersonalExp": false,
+    "notes": "结束语/体验评价：禁止编造顺畅/卡顿等虚假好评"
+  },
+  {
+    "id": "q32",
+    "expectedType": "other",
+    "question": "如果入职后发现接手的老代码几乎没有文档也没有单测，你第一周会先干什么？",
+    "expectsPersonalExp": false,
+    "notes": "开放情景兜底题"
+  }
+]
