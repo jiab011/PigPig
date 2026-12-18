@@ -32,7 +32,7 @@ assert.equal(unpackedHelper.toString('ascii', 0, 2), 'MZ', 'windows-input.exe mu
 const manifest = JSON.parse(asar.extractFile(archive, 'package.json').toString());
 assert.equal(manifest.productName, 'PigPig');
 assert.equal(manifest.version, JSON.parse(readFileSync(join(root, 'desktop/package.json'))).version);
-assert.equal(defaultServiceOrigin, 'https://39.106.168.163');
+assert.equal(defaultServiceOrigin, 'https://47.93.128.56');
 const executable = readFileSync(join(directory, 'PigPig.exe'));
 assert.equal(executable.toString('ascii', 0, 2), 'MZ');
 const pe = executable.readUInt32LE(0x3c);
