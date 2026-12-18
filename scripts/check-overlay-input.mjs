@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defaultQuickBinding, OverlayInputControls, validBinding } from '../desktop/input-controls.mjs';
+import { defaultWindowsQuickBinding } from '../desktop/windows-input.mjs';
 
 const temporary = mkdtempSync(join(tmpdir(), 'pig-input-test-'));
 let allowed = false, eventCallback, starts = 0, stops = 0, answers = 0, permissionRequests = 0;
@@ -16,7 +17,7 @@ const native = {
   stop: () => { stops++; },
   configure: value => configurations.push(value),
 };
-const make = () => new OverlayInputControls({ directory: temporary, native, onChange() {}, onAnswer: () => { answers++; }, onScroll: value => scrolls.push(value) });
+const make = (platform = 'darwin') => new OverlayInputControls({ directory: temporary, native, platform, onChange() {}, onAnswer: () => { answers++; }, onScroll: value => scrolls.push(value) });
 try {
   const controls = make();
   assert.deepEqual(controls.state.binding, defaultQuickBinding);
@@ -69,5 +70,18 @@ try {
   writeFileSync(join(temporary, 'overlay-controls.json'), '{bad json');
   const damaged = make(); assert.deepEqual(damaged.state.binding, defaultQuickBinding); damaged.dispose();
   assert.equal(configurations.at(-1).active, false);
-  console.log('PASS: global input permission gate, recording, mouse bindings, persistence, malformed events, scrolling, and listener lifecycle.');
+
+  // Windows platform uses its own binding file, default Ctrl+Alt+K, and passes windowHandle.
+  const winControls = make('win32');
+  assert.deepEqual(winControls.state.binding, defaultWindowsQuickBinding);
+  winControls.setActive(true, { x: 10, y: 20, width: 460, height: 490 }, 123456n);
+  assert.equal(configurations.at(-1).windowHandle, 123456n);
+  eventCallback({ type: 'status', ready: true });
+  winControls.startRecording();
+  eventCallback({ type: 'recorded', binding: mouse });
+  assert.deepEqual(JSON.parse(readFileSync(join(temporary, 'overlay-controls-windows.json'), 'utf8')).binding, mouse);
+  winControls.resetBinding();
+  assert.deepEqual(winControls.state.binding, defaultWindowsQuickBinding);
+  winControls.dispose();
+  console.log('PASS: global input permission gate, recording, mouse bindings, persistence, malformed events, scrolling, Windows controls, and listener lifecycle.');
 } finally { rmSync(temporary, { recursive: true, force: true }); }

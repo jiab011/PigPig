@@ -90,6 +90,7 @@ if (process.isMainFrame) {
       },
       close: () => ipcRenderer.send('pig:overlay:close'),
       resize: (width, height) => ipcRenderer.send('pig:overlay:resize', width, height),
+      resizeDrag: process.platform === 'win32' ? phase => ipcRenderer.send('pig:overlay:resize-drag', phase) : undefined,
       setProtection: enabled => ipcRenderer.send('pig:overlay:protect', enabled),
       startHotkeyRecording: () => ipcRenderer.send('pig:overlay:input', 'record'),
       cancelHotkeyRecording: () => ipcRenderer.send('pig:overlay:input', 'cancel'),

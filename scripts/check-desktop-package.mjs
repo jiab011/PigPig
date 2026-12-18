@@ -15,18 +15,20 @@ const asar = await import(pathToFileURL(desktopRequire.resolve('@electron/asar')
 const archive = join(directory, 'resources/app.asar');
 const files = asar.listPackage(archive).map(file => file.replace(/^[/\\]/, '').replaceAll('\\', '/'));
 const allowed = new Set([
-  'main.mjs', 'package.json', 'preload.cjs', 'input-controls.mjs', 'connection-settings.mjs',
+  'main.mjs', 'package.json', 'preload.cjs', 'input-controls.mjs', 'windows-input.mjs', 'connection-settings.mjs',
   'ui', 'ui/overlay.html', 'ui/overlay.js', 'ui/overlay.css',
   'ui/connection.html', 'ui/connection.js', 'ui/connection.css',
+  'native', 'native/windows-input.exe',
 ]);
 for (const file of files) {
-  // An empty native directory may be copied, but no macOS module belongs here.
-  assert.ok(allowed.has(file) || file === 'native', 'Unexpected packaged file: ' + file);
+  assert.ok(allowed.has(file), 'Unexpected packaged file: ' + file);
 }
 for (const file of allowed) assert.ok(files.includes(file), 'Missing packaged file: ' + file);
-for (const file of ['main.mjs', 'preload.cjs', 'input-controls.mjs', 'connection-settings.mjs']) {
+for (const file of ['main.mjs', 'preload.cjs', 'input-controls.mjs', 'windows-input.mjs', 'connection-settings.mjs']) {
   assert.equal(asar.extractFile(archive, file).toString(), readFileSync(join(root, 'desktop', file), 'utf8'));
 }
+const unpackedHelper = readFileSync(join(directory, 'resources/app.asar.unpacked/native/windows-input.exe'));
+assert.equal(unpackedHelper.toString('ascii', 0, 2), 'MZ', 'windows-input.exe must be unpacked as a PE executable');
 const manifest = JSON.parse(asar.extractFile(archive, 'package.json').toString());
 assert.equal(manifest.productName, 'PigPig');
 assert.equal(manifest.version, JSON.parse(readFileSync(join(root, 'desktop/package.json'))).version);

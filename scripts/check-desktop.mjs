@@ -35,6 +35,10 @@ async function boot({ platform = 'darwin', arch = 'arm64', version = '14.2', osR
     constructor(options) {
       super();
       this.options = options;
+      this.bounds = { x: options.x ?? 100, y: options.y ?? 120, width: options.width ?? 460, height: options.height ?? 490 };
+      this.skipTaskbar = !!options.skipTaskbar;
+      this.alwaysOnTopLevel = '';
+      this.movedTop = 0;
       this.webContents = Object.assign(new EventEmitter(), {
         mainFrame: { url: '' }, sent: [],
         getURL: () => this.webContents.mainFrame.url,
@@ -53,11 +57,17 @@ async function boot({ platform = 'darwin', arch = 'arm64', version = '14.2', osR
     }
     isContentProtected() { return !!this.protected; }
     setVisibleOnAllWorkspaces(visible, options) { this.allSpaces = visible && options.visibleOnFullScreen; }
+    setAlwaysOnTop(flag, level = '') { this.alwaysOnTop = flag; this.alwaysOnTopLevel = level; }
+    setSkipTaskbar(hidden) { this.skipTaskbar = hidden; }
+    moveTop() { this.movedTop++; }
+    getNativeWindowHandle() { const b = Buffer.alloc(8); b.writeBigInt64LE(987654n); return b; }
     showInactive() { this.protectedWhenShown = this.protected; this.shown = true; }
     show() { this.shown = true; }
     restore() {}
     focus() {}
-    getBounds() { return { x: 100, y: 120, width: this.options.width, height: this.options.height }; }
+    getBounds() { return { ...this.bounds }; }
+    setBounds(next) { this.bounds = { ...this.bounds, ...next }; }
+    setSize(width, height) { this.bounds = { ...this.bounds, width, height }; }
     setTitle(title) { this.title = title; }
   }
   const electron = {
@@ -69,7 +79,11 @@ async function boot({ platform = 'darwin', arch = 'arm64', version = '14.2', osR
     },
     Menu: { buildFromTemplate: items => items, setApplicationMenu: menu => { state.menu = menu; } },
     desktopCapturer: { getSources: async () => [{ id: 'screen:1', name: 'Display 1' }] },
-    screen: {}, shell: {},
+    screen: Object.assign(new EventEmitter(), {
+      cursor: { x: 400, y: 400 },
+      getCursorScreenPoint() { return { ...this.cursor }; },
+      getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 }, workAreaSize: { width: 1920, height: 1040 } }),
+    }), shell: {},
     systemPreferences: { askForMediaAccess: async kind => { state.osRequests.push(kind); return state.osAllowed; } },
     session: { fromPartition(name) {
       if (!state.sessions.has(name)) state.sessions.set(name, {
@@ -85,8 +99,8 @@ async function boot({ platform = 'darwin', arch = 'arm64', version = '14.2', osR
     } },
   };
   class OverlayInputControls {
-    constructor(options) { this.options = options; state.input = this; this.state = { available: platform === 'darwin', permission: false, running: false, recording: false, binding: { kind: 'key', code: 40, modifiers: 12, label: '⌘⌥ K' }, globalScroll: true }; }
-    setActive(active, bounds) { this.active = active; this.bounds = bounds; }
+    constructor(options) { this.options = options; state.input = this; this.state = { available: platform === 'darwin' || platform === 'win32', permission: false, running: false, recording: false, binding: { kind: 'key', code: 40, modifiers: 12, label: '⌘⌥ K' }, globalScroll: true }; }
+    setActive(active, bounds, windowHandle) { this.active = active; this.bounds = bounds; this.windowHandle = windowHandle; }
     setBounds(bounds) { this.bounds = bounds; }
     refresh() {}
     dispose() { this.active = false; }
@@ -249,9 +263,18 @@ windows.shortcuts.get('Control+Alt+P')();
 const windowsOverlay = windows.windows.at(-1);
 windows.ipc.emit('pig:overlay:ready', eventFor(windowsOverlay));
 assert.equal(windowsOverlay.webContents.sent.at(-1)[1].captureProtectionAvailable, true);
+assert.equal(windows.main.skipTaskbar, true, 'opening the Windows overlay hides the workbench taskbar icon');
+assert.equal(windowsOverlay.alwaysOnTopLevel, 'pop-up-menu');
+assert.equal(windowsOverlay.movedTop, 1);
+assert.equal(windows.state.input.windowHandle, 987654n);
+windows.ipc.emit('pig:overlay:resize', eventFor(windowsOverlay), 340, 350);
+assert.equal(windowsOverlay.getBounds().width, 340, 'Windows overlay can shrink via resize');
+assert.equal(windowsOverlay.getBounds().height, 350);
 windows.ipc.emit('pig:overlay:protect', eventFor(windowsOverlay), true);
 assert.equal(windowsOverlay.protected, true);
 assert.equal(windowsOverlay.webContents.sent.at(-1)[1].protectedFromCapture, true);
+windows.ipc.emit('pig:overlay:close', eventFor(windowsOverlay));
+assert.equal(windows.main.skipTaskbar, false, 'closing the Windows overlay restores the workbench taskbar icon');
 windows.main.destroy();
 assert.equal(windows.state.quit, true);
 

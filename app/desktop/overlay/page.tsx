@@ -62,12 +62,26 @@ export default function DesktopOverlay() {
   function beginResize(event: PointerEvent<HTMLButtonElement>) {
     if (event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
+    if (window.pigOverlay?.resizeDrag) {
+      window.pigOverlay.resizeDrag('start');
+      return;
+    }
     resizeStart.current = { x: event.screenX, y: event.screenY, width: window.innerWidth, height: window.innerHeight };
   }
 
   function resize(event: PointerEvent<HTMLButtonElement>) {
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    if (window.pigOverlay?.resizeDrag) {
+      window.pigOverlay.resizeDrag('move');
+      return;
+    }
     const start = resizeStart.current;
     if (start) window.pigOverlay?.resize?.(start.width + event.screenX - start.x, start.height + event.screenY - start.y);
+  }
+
+  function endResize() {
+    resizeStart.current = null;
+    window.pigOverlay?.resizeDrag?.('end');
   }
 
   return <main className="desktop-overlay" data-font-size={state?.fontSize} style={style}>
@@ -143,7 +157,7 @@ export default function DesktopOverlay() {
       </button>
       <button type="button" disabled={state.busy} onClick={() => window.pigOverlay?.quickAnswer(state.sessionId)}><Zap size={16} />快答</button>
       {canResize && <button className="desktop-overlay-resize" type="button" aria-label="调整悬浮窗大小" title="拖动或按方向键调整窗口大小"
-        onPointerDown={beginResize} onPointerMove={resize} onLostPointerCapture={() => { resizeStart.current = null; }}
+        onPointerDown={beginResize} onPointerMove={resize} onLostPointerCapture={endResize}
         onKeyDown={event => {
           const movement = resizeKeys[event.key];
           if (!movement) return;

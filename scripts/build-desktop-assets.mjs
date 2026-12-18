@@ -26,6 +26,24 @@ export async function buildDesktopAssets(platform = process.platform, arch = pro
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>PigPig · 悬浮窗</title><link rel="stylesheet" href="overlay.css"></head><body><div id="root"></div><script src="overlay.js" defer></script></body></html>`);
   await writeFile(join(ui, 'connection.html'), (await readFile(join(ui, 'overlay.html'), 'utf8')).replaceAll('overlay.css', 'connection.css').replaceAll('overlay.js', 'connection.js').replace('PigPig · 悬浮窗', 'PigPig · 连接设置'));
+  if (platform === 'win32') {
+    const winRoot = process.env.SystemRoot || 'C:\\Windows';
+    const candidates = [
+      join(winRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
+      join(winRoot, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe'),
+    ];
+    let compiler = '';
+    for (const candidate of candidates) {
+      try { await access(candidate); compiler = candidate; break; } catch {}
+    }
+    if (!compiler) throw new Error('Unable to locate .NET Framework csc.exe to build desktop/native/windows-input.exe');
+    const output = join(root, 'desktop/native/windows-input.exe');
+    await execute(compiler, [
+      '/nologo', '/optimize+', '/target:exe', `/platform:${arch === 'x64' ? 'x64' : 'anycpu'}`,
+      `/out:${output}`, join(root, 'desktop/native/windows-input.cs'),
+    ], { timeout: 120000 });
+    return;
+  }
   if (platform !== 'darwin') return;
   if (!['arm64', 'x64'].includes(arch)) throw new Error('Unsupported native macOS architecture');
   const cache = join(root, '.codex/tooling/node-headers');

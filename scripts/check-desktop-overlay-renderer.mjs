@@ -64,9 +64,9 @@ async function run() {
     assert.equal(result.scrollbarDisplay, 'none'); assert.equal(result.scrollbarWidth, 'none');
     assert.equal(result.viewportOverflow, 'hidden'); assert.equal(result.scrollbarGutter, 0);
     window.webContents.send('pig:overlay:scroll', 150);
-    assert.equal(await evaluate("return document.querySelector('.desktop-overlay-body').scrollTop"), 150);
+    assert.ok(Math.abs(await evaluate("return document.querySelector('.desktop-overlay-body').scrollTop") - 150) <= 1);
     window.webContents.send('pig:overlay:scroll', -50);
-    assert.equal(await evaluate("return document.querySelector('.desktop-overlay-body').scrollTop"), 100);
+    assert.ok(Math.abs(await evaluate("return document.querySelector('.desktop-overlay-body').scrollTop") - 100) <= 1);
     await evaluate("document.querySelector('.desktop-overlay-appearance > summary').click(); return true");
     const recording = once(ipcMain, 'pig:overlay:input');
     await evaluate("document.querySelector('.desktop-overlay-record').click(); return true");

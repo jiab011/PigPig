@@ -1,11 +1,12 @@
-const runtimeFiles = new Set(['main.mjs', 'package.json', 'preload.cjs', 'input-controls.mjs', 'connection-settings.mjs', 'ui', 'ui/overlay.html', 'ui/overlay.js', 'ui/overlay.css', 'ui/connection.html', 'ui/connection.js', 'ui/connection.css', 'native', 'native/mac-input.node']);
+const baseRuntimeFiles = ['main.mjs', 'package.json', 'preload.cjs', 'input-controls.mjs', 'windows-input.mjs', 'connection-settings.mjs', 'ui', 'ui/overlay.html', 'ui/overlay.js', 'ui/overlay.css', 'ui/connection.html', 'ui/connection.js', 'ui/connection.css', 'native'];
+const runtimeFiles = new Set([...baseRuntimeFiles, 'native/mac-input.node', 'native/windows-input.exe']);
 const relativeName = file => file.replace(/^[/\\]/, '').replaceAll('\\', '/');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { join } = require('node:path');
 
 module.exports = {
   packagerConfig: {
-    asar: { unpack: '**/*.node' },
+    asar: { unpack: '**/*.{node,exe}' },
     executableName: 'PigPig',
     icon: join(__dirname, 'assets', 'pigpig'),
     appBundleId: 'dev.interview-pig.desktop',
@@ -50,8 +51,10 @@ module.exports = {
           ? join(output, 'PigPig.app', 'Contents', 'Resources')
           : join(output, 'resources');
         const files = listPackage(join(resources, 'app.asar')).map(relativeName);
-        const required = [...runtimeFiles].filter(file => platform === 'darwin' || !file.startsWith('native'));
-        if (files.some(file => !runtimeFiles.has(file)) || required.some(file => !files.includes(file))) {
+        const nativeFile = platform === 'darwin' ? 'native/mac-input.node' : platform === 'win32' ? 'native/windows-input.exe' : null;
+        const allowed = new Set([...baseRuntimeFiles, ...(nativeFile ? [nativeFile] : [])]);
+        const required = [...allowed].filter(file => nativeFile || !file.startsWith('native'));
+        if (files.some(file => !allowed.has(file)) || required.some(file => !files.includes(file))) {
           throw new Error('The desktop archive contains files outside its runtime allowlist.');
         }
       }

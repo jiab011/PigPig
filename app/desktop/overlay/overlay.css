@@ -38,7 +38,7 @@ html:has(.desktop-overlay), body:has(.desktop-overlay) { background: transparent
   align-items: center;
   gap: 7px;
 }
-.desktop-overlay-topline { justify-content: flex-end; }
+.desktop-overlay-topline { position: relative; justify-content: flex-end; }
 .desktop-overlay-header-actions { display: flex; align-items: center; gap: 4px; }
 .desktop-overlay-font-controls, .desktop-overlay-appearance > summary, .desktop-overlay-close { opacity: var(--overlay-text-opacity); }
 .desktop-overlay-header-actions, .desktop-overlay-header button {
@@ -57,16 +57,18 @@ html:has(.desktop-overlay), body:has(.desktop-overlay) { background: transparent
 .desktop-overlay-capture-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .desktop-overlay-capture-line:has(.desktop-overlay-capture-text) .desktop-overlay-capture-status { flex: none; max-width: 8em; }
 .desktop-overlay-capture-text { flex: 1; min-width: 0; overflow: hidden; }
-.desktop-overlay-appearance { position: relative; }
 .desktop-overlay-appearance > summary { display: grid; place-items: center; list-style: none; }
 .desktop-overlay-appearance-panel {
   position: absolute;
   z-index: 1;
-  top: calc(100% + 5px);
-  right: 0;
-  width: 260px;
+  top: 100%;
+  right: 12px;
+  width: min(260px, calc(100% - 24px));
   max-height: calc(100dvh - 85px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
   display: grid;
   gap: 10px;
   padding: 12px;

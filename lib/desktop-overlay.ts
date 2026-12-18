@@ -56,6 +56,7 @@ declare global {
       setTranscription?: (sessionId: string, enabled: boolean) => void;
       close: () => void;
       resize?: (width: number, height: number) => void;
+      resizeDrag?: (phase: 'start' | 'move' | 'end') => void;
       setProtection: (enabled: boolean) => void;
       startHotkeyRecording?: () => void;
       cancelHotkeyRecording?: () => void;

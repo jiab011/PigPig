@@ -6,6 +6,7 @@
 /desktop/out/
 /desktop/ui/
 /desktop/native/*.node
+/desktop/native/*.exe
 /.pnp
 .pnp.*
 .yarn/*

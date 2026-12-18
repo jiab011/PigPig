@@ -20,6 +20,7 @@ const localOverlayURL = new URL('./ui/overlay.html', import.meta.url).href;
 const localConnectionURL = new URL('./ui/connection.html', import.meta.url).href;
 const overlayPartition = 'persist:pig-overlay';
 const isMac = process.platform === 'darwin';
+const isWindows = process.platform === 'win32';
 const shortcuts = isMac ? ['Command+Alt+P', 'Control+Alt+P'] : ['Control+Alt+P'];
 const overlayMinimum = { width: 320, height: 320 };
 const preload = fileURLToPath(new URL('./preload.cjs', import.meta.url));
@@ -31,6 +32,7 @@ const documentation = new Set([
 let workbench = null;
 let overlay = null;
 let overlayReady = false;
+let overlayResizeStart = null;
 let snapshot = null;
 let protectedFromCapture = false;
 let protectionError = '';
@@ -174,15 +176,52 @@ function toggleOverlay() {
   return openOverlay();
 }
 
+function toggleOverlayFromShortcut() {
+  const controls = inputControls?.state;
+  if (isWindows && overlayReady && controls?.running) {
+    const { kind, code, modifiers } = controls.binding;
+    // Ctrl+Alt+P is also a possible Windows quick-answer binding.
+    if (controls.recording || (kind === 'key' && code === 0x50 && modifiers === 6)) return;
+  }
+  toggleOverlay();
+}
+
+function setWorkbenchTaskbarHidden(hidden) {
+  for (const win of [workbench, connectionWindow]) {
+    if (win && !win.isDestroyed()) win.setSkipTaskbar(hidden);
+  }
+}
+
+function fitWindowsOverlay(win, width, height, resize = false) {
+  const current = win.getBounds();
+  const area = screen.getDisplayMatching(current).workArea;
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, Math.round(value)));
+  const minWidth = Math.min(overlayMinimum.width, area.width);
+  const minHeight = Math.min(overlayMinimum.height, area.height);
+  const right = area.x + area.width, bottom = area.y + area.height;
+  const x = clamp(current.x, area.x, right - minWidth);
+  const y = clamp(current.y, area.y, bottom - minHeight);
+  width = clamp(width ?? current.width, minWidth, resize ? right - x : area.width);
+  height = clamp(height ?? current.height, minHeight, resize ? bottom - y : area.height);
+  const next = { x: Math.min(x, right - width), y: Math.min(y, bottom - height), width, height };
+  if (Object.keys(next).some(key => next[key] !== current[key])) win.setBounds(next);
+}
+
 function openOverlay(bounds) {
   const win = makeWindow('overlay', {
     title: 'PigPig · 悬浮窗', width: 460, height: 490, minWidth: overlayMinimum.width, minHeight: overlayMinimum.height,
     ...bounds,
+    ...(isWindows ? { minWidth: 1, minHeight: 1, maximizable: false, minimizable: false } : {}),
     frame: false, alwaysOnTop: true, skipTaskbar: true, show: false,
     transparent: true, backgroundColor: '#00000000', hasShadow: false, resizable: false,
   }, session.fromPartition(overlayPartition));
   overlay = win;
   if (isMac) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  if (isWindows) {
+    win.setAlwaysOnTop(true, 'pop-up-menu');
+    fitWindowsOverlay(win);
+    win.on('moved', () => fitWindowsOverlay(win));
+  }
   applyOverlayProtection(win, protectedFromCapture);
   const readyTimeout = setTimeout(() => {
     if (overlay !== win || overlayReady) return;
@@ -194,8 +233,10 @@ function openOverlay(bounds) {
     if (overlay === win) {
       overlay = null;
       overlayReady = false;
+      overlayResizeStart = null;
       inputControls?.setActive(false);
       if (isMac) void app.dock?.show().catch(() => {});
+      if (isWindows) setWorkbenchTaskbarHidden(false);
     }
   });
   win.on('move', () => { if (overlay === win) inputControls?.setBounds(win.getBounds()); });
@@ -224,7 +265,10 @@ function openConnectionSettings() {
   settingsSession.setPermissionCheckHandler(() => false);
   settingsSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   settingsSession.setDisplayMediaRequestHandler((_request, callback) => callback(null));
-  connectionWindow = makeWindow('connection', { title: 'PigPig · 连接设置', width: 680, height: 620, minWidth: 500, minHeight: 450, backgroundColor: '#101521' }, settingsSession);
+  connectionWindow = makeWindow('connection', {
+    title: 'PigPig · 连接设置', width: 680, height: 620, minWidth: 500, minHeight: 450, backgroundColor: '#101521',
+    skipTaskbar: isWindows && overlayReady,
+  }, settingsSession);
   connectionWindow.on('closed', () => { connectionWindow = null; });
   void connectionWindow.loadURL(localConnectionURL).catch(() => notifyWorkbench('无法打开连接设置，请重新打开应用。'));
 }
@@ -270,7 +314,7 @@ function registerBridge() {
     if (!next) return;
     if (snapshot?.sessionId !== next.sessionId) {
       clearRoom();
-      const registered = shortcuts.map(shortcut => globalShortcut.register(shortcut, toggleOverlay));
+      const registered = shortcuts.map(shortcut => globalShortcut.register(shortcut, toggleOverlayFromShortcut));
       if (!registered.some(Boolean)) notifyWorkbench('悬浮窗快捷键已被占用，可点击「悬浮窗」。');
     }
     snapshot = next;
@@ -284,11 +328,14 @@ function registerBridge() {
     if (!isSender(event, 'overlay') || !snapshot) return;
     applyOverlayProtection(overlay, protectedFromCapture);
     overlayReady = true;
-    inputControls?.setActive(true, overlay.getBounds());
+    const windowHandle = isWindows ? overlay.getNativeWindowHandle().readBigInt64LE() : undefined;
+    inputControls?.setActive(true, overlay.getBounds(), windowHandle);
     // Hide only PigPig's icon; leave the system Dock and menu bar alone.
     if (isMac) app.dock?.hide();
+    if (isWindows) setWorkbenchTaskbarHidden(true);
     publishOverlay();
     overlay.showInactive();
+    if (isWindows) overlay.moveTop();
   });
   ipcMain.on('pig:overlay:answer', (event, id) => {
     if (isSender(event, 'overlay')) requestQuickAnswer(id);
@@ -300,7 +347,7 @@ function registerBridge() {
     else if (action === 'reset') inputControls.resetBinding();
     else if (action === 'scroll' && typeof value === 'boolean') inputControls.setGlobalScroll(value);
     else if (action === 'permission') inputControls.requestPermission();
-    else if (action === 'settings') void shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent').catch(() => {});
+    else if (action === 'settings' && isMac) void shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent').catch(() => {});
   });
   ipcMain.on('pig:overlay:transcription', (event, id, enabled) => {
     if (!isSender(event, 'overlay') || typeof enabled !== 'boolean' || snapshot?.sessionId !== id) return;
@@ -318,9 +365,23 @@ function registerBridge() {
   });
   ipcMain.on('pig:overlay:resize', (event, width, height) => {
     if (!isSender(event, 'overlay') || !Number.isFinite(width) || !Number.isFinite(height)) return;
+    if (isWindows) {
+      fitWindowsOverlay(overlay, width, height, true);
+      return;
+    }
     const { workAreaSize } = screen.getDisplayMatching(overlay.getBounds());
     const clamp = (value, min, max) => Math.max(min, Math.min(max, Math.round(value)));
     overlay.setSize(clamp(width, overlayMinimum.width, workAreaSize.width), clamp(height, overlayMinimum.height, workAreaSize.height));
+  });
+  ipcMain.on('pig:overlay:resize-drag', (event, phase) => {
+    if (!isWindows || !isSender(event, 'overlay')) return;
+    if (phase === 'start') {
+      overlayResizeStart = { cursor: screen.getCursorScreenPoint(), bounds: overlay.getBounds() };
+    } else if (phase === 'move' && overlayResizeStart) {
+      const { cursor, bounds } = overlayResizeStart;
+      const point = screen.getCursorScreenPoint();
+      fitWindowsOverlay(overlay, bounds.width + point.x - cursor.x, bounds.height + point.y - cursor.y, true);
+    } else if (phase === 'end') overlayResizeStart = null;
   });
   ipcMain.on('pig:overlay:protect', (event, enabled) => {
     if (!isSender(event, 'overlay') || typeof enabled !== 'boolean') return;
@@ -485,7 +546,7 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     const [macMajor, macMinor] = process.getSystemVersion().split('.').map(Number);
     const supportedMac = isMac && ['arm64', 'x64'].includes(process.arch) && (macMajor > 14 || (macMajor === 14 && macMinor >= 2));
-    const supportedWindows = process.platform === 'win32' && process.arch === 'x64' && Number(release().split('.')[2]) >= 19041;
+    const supportedWindows = isWindows && process.arch === 'x64' && Number(release().split('.')[2]) >= 19041;
     if (!supportedMac && !supportedWindows) {
       dialog.showErrorBox('PigPig', '需要 macOS 14.2 或更新系统（Apple Silicon / Intel），或 Windows 10 2004 或更新的 x64 系统。');
       app.quit();
@@ -513,6 +574,11 @@ if (!app.requestSingleInstanceLock()) {
     overlaySession.setDisplayMediaRequestHandler((_request, callback) => callback(null));
     configureCapture(workspaceSession);
     registerBridge();
+    if (isWindows) {
+      const refitOverlay = () => { if (overlay) fitWindowsOverlay(overlay); };
+      screen.on('display-removed', refitOverlay);
+      screen.on('display-metrics-changed', refitOverlay);
+    }
     createWorkbench();
     app.on('activate', () => {
       if (!workbench) createWorkbench();
