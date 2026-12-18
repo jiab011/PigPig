@@ -13,6 +13,7 @@ html:has(.desktop-overlay), body:has(.desktop-overlay) { background: transparent
   min-width: 0;
   overflow: hidden;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   background: rgb(11 17 32 / var(--overlay-background-opacity));
   color: #e9eff9;
@@ -29,6 +30,7 @@ html:has(.desktop-overlay), body:has(.desktop-overlay) { background: transparent
   padding: 8px 12px;
 }
 .desktop-overlay-header {
+  min-width: 0;
   border-bottom: 1px solid var(--overlay-border);
   -webkit-app-region: drag;
   app-region: drag;
@@ -51,12 +53,12 @@ html:has(.desktop-overlay), body:has(.desktop-overlay) { background: transparent
   cursor: pointer;
 }
 .desktop-overlay-header button:hover, .desktop-overlay-appearance > summary:hover { background: #25344d; }
-.desktop-overlay-live { padding: 0 12px 6px; opacity: var(--overlay-text-opacity); }
-.desktop-overlay-capture-line { display: flex; gap: 6px; font-size: 12px; line-height: 1.6; white-space: nowrap; }
-.desktop-overlay-capture-line span:first-child { flex: 0 0 3em; }
-.desktop-overlay-capture-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.desktop-overlay-live { min-width: 0; padding: 0 12px 6px; opacity: var(--overlay-text-opacity); }
+.desktop-overlay-capture-line { display: flex; align-items: flex-start; gap: 6px; min-width: 0; font-size: 12px; line-height: 1.6; }
+.desktop-overlay-capture-line span:first-child { flex: 0 0 3em; white-space: nowrap; }
+.desktop-overlay-capture-status { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .desktop-overlay-capture-line:has(.desktop-overlay-capture-text) .desktop-overlay-capture-status { flex: none; max-width: 8em; }
-.desktop-overlay-capture-text { flex: 1; min-width: 0; overflow: hidden; }
+.desktop-overlay-capture-text { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; word-break: break-word; max-height: 4.8em; overflow-y: auto; overscroll-behavior: contain; }
 .desktop-overlay-appearance > summary { display: grid; place-items: center; list-style: none; }
 .desktop-overlay-appearance-panel {
   position: absolute;
@@ -111,7 +113,7 @@ html:has(.desktop-overlay), body:has(.desktop-overlay) { background: transparent
 .desktop-overlay-answer summary { padding-top: 8px; cursor: pointer; font-size: 13px; }
 .desktop-overlay-empty, .desktop-overlay-status { color: #b6c5da; font-size: 13px; margin: 4px 0 12px; }
 .desktop-overlay-status svg { flex: none; }
-.desktop-overlay-actions { position: relative; border-top: 1px solid var(--overlay-border); padding-right: 38px; opacity: var(--overlay-text-opacity); }
+.desktop-overlay-actions { position: relative; min-width: 0; border-top: 1px solid var(--overlay-border); padding-right: 38px; opacity: var(--overlay-text-opacity); }
 .desktop-overlay-actions button { min-height: 35px; padding: 6px 10px; border: 1px solid #fff; border-radius: 7px; font-size: 13px; color: #fff; background: transparent; }
 .desktop-overlay-actions button:disabled { opacity: .55; }
 .desktop-overlay-actions .desktop-overlay-resize {

@@ -15,7 +15,7 @@ const snapshot = {
   protectedFromCapture: false, captureProtectionAvailable: true,
   answer: { id: 'fixture', question: '不要显示的重复问题', text: '### 简要回答\n这是口语回答。\n\n### 详细回答\n这是详细内容。\n' + '详细内容用于验证滚动区域。\n'.repeat(70) + '\n### 补充思路\n不要显示的补充内容。' },
   inputControls: { available: true, permission: true, running: true, recording: false, binding: { kind: 'mouse', code: 3, modifiers: 0, label: '鼠标侧键 1' }, globalScroll: true },
-  transcription: { active: false, available: true, pending: false, system: { state: 'idle', status: '尚未收音', text: '' }, microphone: { state: 'live', status: '识别中', text: '候选人文字不应出现' } },
+  transcription: { active: true, available: true, pending: true, system: { state: 'live', status: '等待成句', text: '基于任务的我喜爱问题研究那些是错误的，选择一个解决方案并完整展开说明一下，这段故意超长的实时转写用于验证悬浮窗会自动换行且绝不撑破网格把右下角缩放按钮挤出屏幕之外' }, microphone: { state: 'live', status: '识别中', text: '候选人文字不应出现' } },
 };
 async function run() {
   let window;
@@ -50,8 +50,14 @@ async function run() {
       scrollbarWidth: getComputedStyle(document.querySelector('.desktop-overlay-body')).scrollbarWidth,
       viewportOverflow: getComputedStyle(document.documentElement).overflow,
       scrollbarGutter: document.querySelector('.desktop-overlay-body').offsetWidth - document.querySelector('.desktop-overlay-body').clientWidth,
+      captureWraps: (() => { const el = document.querySelector('.desktop-overlay-capture-text'); return !!el && el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().height > 24; })(),
+      rootFitsViewport: document.querySelector('.desktop-overlay').scrollWidth <= window.innerWidth + 1,
+      resizeFitsViewport: document.querySelector('.desktop-overlay-resize').getBoundingClientRect().right <= window.innerWidth + 1,
     };`);
     assert.match(result.text, /最新面试官问题/); assert.match(result.text, /最新问题标记/); assert.match(result.text, /简略回答/);
+    assert.equal(result.captureWraps, true, 'long live transcript must wrap onto multiple lines inside the overlay');
+    assert.equal(result.rootFitsViewport, true, 'long live transcript must not blow out the overlay grid width');
+    assert.equal(result.resizeFitsViewport, true, 'bottom-right resize button must remain inside viewport');
     assert.doesNotMatch(result.text, /回答对应的问题|腾讯会议共享效果|仅保护悬浮窗|可以直接这样说|补充思路|不要显示的补充内容/);
     assert.equal(result.repeated, false); assert.equal(result.collapsed, false); assert.ok(result.detailHeight > 100);
     assert.equal(result.previewColor, 'rgb(255, 255, 255)'); assert.equal(result.detailColor, 'rgb(255, 255, 255)');

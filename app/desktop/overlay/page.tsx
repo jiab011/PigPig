@@ -26,7 +26,7 @@ function readAppearance(): Appearance {
 function CaptureLine({ label, source }: { label: string; source: AudioCapturePreview }) {
   const preview = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    if (preview.current) preview.current.scrollLeft = preview.current.scrollWidth;
+    if (preview.current) preview.current.scrollTop = preview.current.scrollHeight;
   }, [source.text]);
 
   return <div className="desktop-overlay-capture-line" title={source.text ? source.status + ' · ' + source.text : source.status}>
